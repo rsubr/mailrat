@@ -187,7 +187,7 @@ func (p *wyParser) text(s string, st wyStyle) {
 
 func styleDecls(v string) map[string]string {
 	m := map[string]string{}
-	for _, d := range strings.Split(v, ";") {
+	for d := range strings.SplitSeq(v, ";") {
 		if k, val, ok := strings.Cut(d, ":"); ok {
 			m[strings.ToLower(strings.TrimSpace(k))] = strings.ToLower(strings.TrimSpace(val))
 		}

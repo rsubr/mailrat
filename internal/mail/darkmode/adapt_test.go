@@ -172,7 +172,7 @@ func TestAdaptCases(t *testing.T) {
 func TestDeterministic(t *testing.T) {
 	in := `<style>.a{color:#123}.b{background:#eee}</style><div class="a b"><p style="color:#000">x</p></div>`
 	a := mustAdapt(t, in, testTheme)
-	for i := 0; i < 20; i++ {
+	for range 20 {
 		if b := mustAdapt(t, in, testTheme); b.HTML != a.HTML {
 			t.Fatalf("nondeterministic:\n%s\n%s", a.HTML, b.HTML)
 		}
@@ -197,7 +197,7 @@ func TestEnsureContrastProperty(t *testing.T) {
 	rc := func() color.NRGBA {
 		return color.NRGBA{uint8(rng.Intn(256)), uint8(rng.Intn(256)), uint8(rng.Intn(256)), 255}
 	}
-	for i := 0; i < 5000; i++ {
+	for range 5000 {
 		fg, bg := rc(), rc()
 		for _, min := range []float64{3, 4.5} {
 			got := EnsureContrast(fg, bg, min)
@@ -258,9 +258,9 @@ func TestPropertyRandomPairs(t *testing.T) {
 		func(c color.NRGBA) string { return fmt.Sprintf("rgb(%d,%d,%d)", c.R, c.G, c.B) },
 		func(c color.NRGBA) string { return fmt.Sprintf("rgba(%d,%d,%d,0.%d)", c.R, c.G, c.B, 1+rng.Intn(9)) },
 	}
-	for i := 0; i < 400; i++ {
+	for range 400 {
 		var b strings.Builder
-		for j := 0; j < 6; j++ {
+		for j := range 6 {
 			bg := color.NRGBA{uint8(rng.Intn(256)), uint8(rng.Intn(256)), uint8(rng.Intn(256)), 255}
 			fg := color.NRGBA{uint8(rng.Intn(256)), uint8(rng.Intn(256)), uint8(rng.Intn(256)), 255}
 			fmt.Fprintf(&b, `<div style="background:%s"><p style="color:%s">t%d <a href="https://x.test" style="color:%s">l</a></p></div>`,

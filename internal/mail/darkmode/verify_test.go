@@ -62,7 +62,7 @@ func verify(out string) []string {
 				if a.Key != "style" {
 					continue
 				}
-				for _, d := range strings.Split(a.Val, ";") {
+				for d := range strings.SplitSeq(a.Val, ";") {
 					k, v, _ := strings.Cut(d, ":")
 					k = strings.TrimSpace(strings.ToLower(k))
 					if strings.HasPrefix(k, "background") && (strings.Contains(v, "gradient(") || strings.Contains(v, "url(")) {

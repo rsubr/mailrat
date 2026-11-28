@@ -46,7 +46,7 @@ func TestApplySyncBatchRollsBackAndResumes(t *testing.T) {
 	}
 
 	batch.Metas[1] = meta("m2", "INBOX")
-	for i := 0; i < 2; i++ { // second run = replay after a crash before the ack
+	for range 2 { // second run = replay after a crash before the ack
 		if err := s.ApplySyncBatch("a1", batch); err != nil {
 			t.Fatal(err)
 		}

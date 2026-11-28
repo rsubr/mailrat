@@ -198,7 +198,7 @@ func TestG1FilterWithSearchAndLabel(t *testing.T) {
 
 func TestG1FilterResetsPagination(t *testing.T) {
 	var many []desktop.ThreadItem
-	for i := 0; i < 130; i++ {
+	for i := range 130 {
 		many = append(many, desktop.ThreadItem{ID: fmt.Sprintf("t%03d", i), AccountID: "a1", Subject: "x", IsUnread: i%2 == 0, Date: msAt(1)})
 	}
 	freezeNow(t, goldenNow)

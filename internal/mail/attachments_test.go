@@ -51,14 +51,14 @@ func attachmentFixture(t *testing.T, msgs, perMsg int) (*storage.Store, *Attachm
 	if err := s.UpsertLabel(storage.Label{ID: "INBOX", AccountID: "a", Name: "INBOX"}); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < msgs; i++ {
+	for i := range msgs {
 		id := fmt.Sprintf("m%d", i)
 		m := storage.Message{ID: id, ThreadID: "t", AccountID: "a", InternalDate: int64(i), CacheState: storage.CacheBodyCached, HasAttachments: true}
 		if err := s.UpsertMessageMeta(m, []string{"INBOX"}, true); err != nil {
 			t.Fatal(err)
 		}
 		var atts []storage.Attachment
-		for j := 0; j < perMsg; j++ {
+		for j := range perMsg {
 			atts = append(atts, storage.Attachment{Name: "f", MimeType: "application/pdf", AttachmentID: fmt.Sprintf("x%d", j)})
 		}
 		if err := s.UpsertAttachments("a", id, atts); err != nil {
@@ -70,7 +70,7 @@ func attachmentFixture(t *testing.T, msgs, perMsg int) (*storage.Store, *Attachm
 
 func countCached(t *testing.T, s *storage.Store, msgs int) int {
 	n := 0
-	for i := 0; i < msgs; i++ {
+	for i := range msgs {
 		atts, _ := s.GetAttachments("a", fmt.Sprintf("m%d", i))
 		for _, a := range atts {
 			if a.Data != nil {
@@ -143,15 +143,13 @@ func TestOnDemandDedupesWithPrefetch(t *testing.T) {
 	time.Sleep(30 * time.Millisecond) // prefetch download now in flight
 
 	var wg sync.WaitGroup
-	for i := 0; i < 3; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 3 {
+		wg.Go(func() {
 			data, _, err := c.Get(context.Background(), src, "a", "m0", "x0")
 			if err != nil || string(data) != "data" {
 				t.Errorf("get: %q %v", data, err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got := src.calls.Load(); got != 1 {

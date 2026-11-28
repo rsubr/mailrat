@@ -21,7 +21,7 @@ func f4Long(tb testing.TB, n int) *Wysiwyg {
 	win.SetContent(container.NewBorder(nil, nil, nil, nil, w))
 	w.Resize(fyne.NewSize(700, 400))
 	var sb strings.Builder
-	for i := 0; i < n; i++ {
+	for i := range n {
 		fmt.Fprintf(&sb, "<p>Paragraph %d: the quick brown fox jumps over the lazy dog and then <b>bold words here</b> keep going on and on until the line wraps around twice or so.</p>", i)
 	}
 	w.SetHTML(sb.String())

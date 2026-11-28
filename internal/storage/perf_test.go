@@ -28,10 +28,10 @@ func seedInbox(t *testing.T, s *Store, threads int) {
 	if err := s.UpsertLabel(Label{ID: "INBOX", AccountID: "a1", Name: "Inbox"}); err != nil {
 		t.Fatal(err)
 	}
-	for i := 0; i < threads; i++ {
+	for i := range threads {
 		// Two messages per thread; thread i is newer than thread i-1. Dates repeat
 		// in pairs to exercise the tie-breaker.
-		for j := 0; j < 2; j++ {
+		for j := range 2 {
 			id := fmt.Sprintf("m%03d-%d", i, j)
 			err := s.UpsertMessageMeta(Message{
 				ID: id, ThreadID: fmt.Sprintf("t%03d", i), AccountID: "a1",
@@ -47,7 +47,7 @@ func seedInbox(t *testing.T, s *Store, threads int) {
 
 func TestMigrationsIdempotentAndIndexesUsed(t *testing.T) {
 	s, path := openFileStore(t)
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if err := migrate(s.db); err != nil {
 			t.Fatal(err)
 		}
@@ -217,7 +217,7 @@ func TestPragmasOnEveryConnection(t *testing.T) {
 	s, _ := openFileStore(t)
 	ctx := context.Background()
 	var conns []*sql.Conn
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		c, err := s.db.Conn(ctx)
 		if err != nil {
 			t.Fatal(err)

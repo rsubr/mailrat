@@ -169,7 +169,7 @@ func ftsPhrase(term string) string {
 
 func splitSearchTerms(query string) []string {
 	var terms []string
-	for _, t := range strings.Fields(query) {
+	for t := range strings.FieldsSeq(query) {
 		if strings.IndexFunc(t, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) >= 0 {
 			terms = append(terms, t)
 		}

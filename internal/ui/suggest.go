@@ -82,7 +82,6 @@ func (s *suggester) show(items []desktop.ContactItem) {
 func (s *suggester) render() {
 	s.host.box.Objects = nil
 	for i, c := range s.items {
-		c := c
 		b := widget.NewButton(contactLabel(c), func() { s.accept(c) })
 		b.Alignment = widget.ButtonAlignLeading
 		b.Importance = widget.LowImportance

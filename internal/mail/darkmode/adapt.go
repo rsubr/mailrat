@@ -281,8 +281,8 @@ func parsePx(v string, parent float64) (float64, bool) {
 		s string
 		f float64
 	}{{"px", 1}, {"pt", 4.0 / 3}, {"rem", 16}, {"em", parent}, {"%", parent / 100}} {
-		if strings.HasSuffix(v, u.s) {
-			f, err := strconv.ParseFloat(strings.TrimSuffix(v, u.s), 64)
+		if before, ok := strings.CutSuffix(v, u.s); ok {
+			f, err := strconv.ParseFloat(before, 64)
 			if err != nil || f < 0 || math.IsNaN(f) || math.IsInf(f, 0) {
 				return 0, false
 			}

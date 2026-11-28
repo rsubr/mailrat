@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -423,8 +424,8 @@ func (d *selDoc) layout(width float32) *selLayout {
 			y += bandPad
 		}
 		closeBands := func() {
-			for k := len(closes[pi]) - 1; k >= 0; k-- {
-				bi := closes[pi][k]
+			for _, bi := range slices.Backward(closes[pi]) {
+
 				y += bandPad
 				l.bands[bi].h = y - l.bands[bi].y
 			}

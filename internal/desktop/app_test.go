@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -164,12 +165,7 @@ type loginApp struct {
 func (l *loginApp) seen(name string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for _, e := range l.events {
-		if e == name {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(l.events, name)
 }
 
 func newLoginApp(t *testing.T) *loginApp {

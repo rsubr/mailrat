@@ -123,7 +123,7 @@ func forEachParallel(n int, fn func(i int) error) error {
 		firstErr error
 	)
 	sem := make(chan struct{}, maxParallel)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		sem <- struct{}{}
 		wg.Add(1)
 		go func() {

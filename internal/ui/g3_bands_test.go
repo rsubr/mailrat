@@ -270,7 +270,7 @@ func TestG3SelectionAndCopyAcrossBands(t *testing.T) {
 func g3BigMail(rows int) string {
 	var sb strings.Builder
 	sb.WriteString(`<html><body><table>`)
-	for i := 0; i < rows; i++ {
+	for i := range rows {
 		c := []string{"#e8f0fe", "#fff3cd", "#0b3d91"}[i%3]
 		fmt.Fprintf(&sb, `<tr><td bgcolor="%s" style="color:#%s">Row %d of the newsletter with some words in it</td></tr>`, c, map[bool]string{true: "ffffff", false: "202124"}[i%3 == 2], i)
 	}

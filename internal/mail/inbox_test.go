@@ -56,7 +56,7 @@ func TestOpenLargeThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	const n = 50
-	for i := 0; i < n; i++ {
+	for i := range n {
 		m := storage.Message{ID: fmt.Sprintf("m%d", i), ThreadID: "t", AccountID: "a", InternalDate: int64(i), CacheState: storage.CacheMetadataOnly}
 		if err := s.UpsertMessageMeta(m, nil, false); err != nil {
 			t.Fatal(err)
@@ -72,7 +72,7 @@ func TestOpenLargeThread(t *testing.T) {
 	start := time.Now()
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 6)
-	for i := 0; i < n; i++ {
+	for i := range n {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func() {

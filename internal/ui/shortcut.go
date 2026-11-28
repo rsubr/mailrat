@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"maps"
 	"runtime"
 	"slices"
 	"sort"
@@ -88,9 +89,9 @@ func (u *UI) modalOpen() bool {
 // topModal is the topmost overlay that is not a tooltip.
 func (u *UI) topModal() fyne.CanvasObject {
 	ovs := u.win.Canvas().Overlays().List()
-	for i := len(ovs) - 1; i >= 0; i-- {
-		if _, tip := ovs[i].(*tipOverlay); !tip {
-			return ovs[i]
+	for _, ov := range slices.Backward(ovs) {
+		if _, tip := ov.(*tipOverlay); !tip {
+			return ov
 		}
 	}
 	return nil
@@ -292,9 +293,8 @@ func (u *UI) labelPicker() {
 
 func (u *UI) showLabelPicker(acct string, targets []mailrat.ThreadItem, labels []mailrat.LabelItem, have map[string]bool) {
 	want := map[string]bool{}
-	for id, all := range have {
-		want[id] = all // a label only some targets carry starts unticked and untouched
-	}
+	// a label only some targets carry starts unticked and untouched
+	maps.Copy(want, have)
 	var d dialog.Dialog
 	entry := &escEntry{close: func() { d.Hide() }}
 	entry.ExtendBaseWidget(entry)

@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -91,7 +92,6 @@ func (u *UI) conversation() fyne.CanvasObject {
 	}
 	var chips []fyne.CanvasObject
 	for _, id := range u.selected.LabelIDs {
-		id := id
 		if l, ok := u.findLabel(id); ok && (l.Type == "user" || id == "INBOX") {
 			bg, fgc := labelColors(l.BackgroundColor, l.TextColor)
 			chips = append(chips, labelChip(l.Name, bg, fgc, func() { u.selectLabel(id) }, func() { u.removeLabel(id) }))
@@ -193,12 +193,7 @@ func (u *UI) isDraftThread() bool {
 	if u.selected == nil {
 		return false
 	}
-	for _, l := range u.selected.LabelIDs {
-		if l == "DRAFT" {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(u.selected.LabelIDs, "DRAFT")
 }
 
 // editDraft reopens the conversation's last message (the draft) in a compose window.
@@ -357,7 +352,6 @@ func (u *UI) messageBody(m desktop.MessageItem) fyne.CanvasObject {
 	if len(m.Attachments) > 0 {
 		var cards []fyne.CanvasObject
 		for _, a := range m.Attachments {
-			a := a
 			cards = append(cards, u.attachmentCard(a, th, func() { u.openAttachment(m, a) }, func(p fyne.Position) { u.attachmentMenu(m, a, p) }))
 		}
 		title := fmt.Sprintf("%d Attachments", len(m.Attachments))

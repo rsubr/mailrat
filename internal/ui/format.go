@@ -74,7 +74,7 @@ func displayName(addr string) string {
 func initials(s string) string {
 	s = strings.TrimSpace(tagRe.ReplaceAllString(s, ""))
 	var out []rune
-	for _, p := range strings.Fields(s) {
+	for p := range strings.FieldsSeq(s) {
 		out = append(out, []rune(strings.ToUpper(p))[0])
 		if len(out) == 2 {
 			break

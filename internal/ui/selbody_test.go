@@ -120,14 +120,14 @@ func selPt(b *selBody, off int) fyne.Position {
 }
 
 func selPress(b *selBody, p fyne.Position) {
-	b.MouseDown(&desktop.MouseEvent{PointEvent: fyne.PointEvent{Position: p}, Button: desktop.MouseButtonPrimary})
+	b.MouseDown(&desktop.MouseEvent{Position: p, Button: desktop.MouseButtonPrimary})
 }
 
 func TestSelDragAndCopy(t *testing.T) {
 	_, b, fake := selFixture(t, selSrc)
 	from, to := selIdx(b, "bold"), selIdx(b, "Big head")+3
 	selPress(b, selPt(b, from))
-	b.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: selPt(b, to)}})
+	b.Dragged(&fyne.DragEvent{Position: selPt(b, to)})
 	b.DragEnd()
 	if a, c := b.sel(); a != from || c != to {
 		t.Fatalf("sel = %d..%d, want %d..%d", a, c, from, to)
@@ -176,7 +176,7 @@ func TestSelKeyboard(t *testing.T) {
 	selPress(b, selPt(b, 0))
 	b.lastClick = time.Time{}
 	b.KeyDown(&fyne.KeyEvent{Name: desktop.KeyShiftLeft})
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		b.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
 	}
 	b.TypedKey(&fyne.KeyEvent{Name: fyne.KeyLeft})
