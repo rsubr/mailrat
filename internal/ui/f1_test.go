@@ -427,7 +427,7 @@ func TestF1ErrorLogOrder(t *testing.T) {
 // m6: a background refresh keeps the pages already loaded.
 func TestF1ReloadKeepsLoadedPages(t *testing.T) {
 	var many []desktop.ThreadItem
-	for i := 0; i < 130; i++ {
+	for i := range 130 {
 		many = append(many, desktop.ThreadItem{ID: fmt.Sprintf("x%d", i), AccountID: "a1", Subject: "s"})
 	}
 	u, _ := f1UI(t, func(c *testConfig) { c.fb.threadsOverride = &many })
@@ -456,7 +456,7 @@ func (b *f1Pager) GetInbox(_ string, limit, off int) ([]desktop.ThreadItem, erro
 // m7: a failed LoadOlder reaches the error log.
 func TestF1LoadOlderErrorLogged(t *testing.T) {
 	var full []desktop.ThreadItem
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		full = append(full, desktop.ThreadItem{ID: fmt.Sprintf("x%d", i), AccountID: "a1"})
 	}
 	u, fb := f1UI(t, func(c *testConfig) { c.fb.threadsOverride = &full })
@@ -470,7 +470,7 @@ func TestF1LoadOlderErrorLogged(t *testing.T) {
 
 func f1LongThread(n int) []desktop.MessageItem {
 	var out []desktop.MessageItem
-	for i := 0; i < n; i++ {
+	for i := range n {
 		out = append(out, desktop.MessageItem{ID: fmt.Sprintf("m%d", i), AccountID: "a1", FromAddr: "A <a@x.com>", ToAddr: "B <b@x.com>", Snippet: "hello", Body: "<p>" + strings.Repeat("line of body text ", 40) + "</p>", Date: ms(100 - i)})
 	}
 	return out

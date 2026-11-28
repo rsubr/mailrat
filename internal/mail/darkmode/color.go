@@ -117,7 +117,7 @@ func fromLCH(x lch) color.NRGBA {
 	r, g, b := oklabLin(x.L, c, x.H)
 	if !inGamut(r, g, b) {
 		lo, hi := 0.0, c
-		for i := 0; i < 24; i++ {
+		for range 24 {
 			mid := (lo + hi) / 2
 			if r, g, b = oklabLin(x.L, mid, x.H); inGamut(r, g, b) {
 				lo = mid
@@ -157,7 +157,7 @@ func ensure(fg, bg color.NRGBA, min float64) color.NRGBA {
 		return c, ContrastRatio(c, bg) >= min
 	}
 	lo, hi := 0.0, 1.0
-	for i := 0; i < 24; i++ {
+	for range 24 {
 		mid := (lo + hi) / 2
 		if _, ok := pass(mid); ok {
 			hi = mid

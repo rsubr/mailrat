@@ -51,7 +51,7 @@ func readParts(t *testing.T, raw string) (topType string, parts []gotPart) {
 
 func b64Decode(t *testing.T, s string) []byte {
 	t.Helper()
-	for _, l := range strings.Split(strings.TrimRight(s, "\r\n"), "\r\n") {
+	for l := range strings.SplitSeq(strings.TrimRight(s, "\r\n"), "\r\n") {
 		if len(l) > 76 {
 			t.Fatalf("base64 line of %d columns", len(l))
 		}

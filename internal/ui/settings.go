@@ -66,7 +66,6 @@ func (u *UI) buildSettings() fyne.CanvasObject {
 func (u *UI) accountsTab() fyne.CanvasObject {
 	rows := container.NewVBox()
 	for _, a := range u.accounts {
-		a := a
 		st, _ := u.be.GetAccountSettings(a.ID)
 		period := widget.NewSelect(syncPeriods, nil)
 		period.SetSelectedIndex(indexOf(periodCodes, st.SyncPeriod))
@@ -237,7 +236,6 @@ func (u *UI) labelScopeList(accountID string) fyne.CanvasObject {
 	}
 	rows := container.NewVBox()
 	for _, it := range items {
-		it := it
 		mode := widget.NewSelect(scopeModes, nil)
 		mode.SetSelectedIndex(indexOf(scopeCodes, it.Mode))
 		val := newEscEntry(u.settingsWin.Close)

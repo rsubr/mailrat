@@ -3,6 +3,7 @@ package ui
 import (
 	"html"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -98,7 +99,7 @@ func markupToHTML(src string) string {
 			inQuote = false
 		}
 	}
-	for _, line := range strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.ReplaceAll(src, "\r\n", "\n"), "\n") {
 		kind, quoted := "", false
 		switch {
 		case strings.HasPrefix(line, "- "):
@@ -172,9 +173,9 @@ func markupToHTML(src string) string {
 			i++
 		}
 		flush()
-		for k := len(stack) - 1; k >= 0; k-- {
-			if !stack[k].block {
-				inline.WriteString(stack[k].close)
+		for _, s := range slices.Backward(stack) {
+			if !s.block {
+				inline.WriteString(s.close)
 			}
 		}
 		body := inline.String()
@@ -189,8 +190,8 @@ func markupToHTML(src string) string {
 			out.WriteString(t.open)
 		}
 		out.WriteString(body)
-		for k := len(blocks) - 1; k >= 0; k-- {
-			out.WriteString(blocks[k].close)
+		for _, block := range slices.Backward(blocks) {
+			out.WriteString(block.close)
 		}
 	}
 	closeRun()
@@ -198,8 +199,8 @@ func markupToHTML(src string) string {
 }
 
 func lastOpen(stack []mtag, name string) int {
-	for i := len(stack) - 1; i >= 0; i-- {
-		if stack[i].name == name {
+	for i, s := range slices.Backward(stack) {
+		if s.name == name {
 			return i
 		}
 	}

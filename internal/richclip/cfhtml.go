@@ -53,8 +53,8 @@ func parseCFHTML(b []byte) string {
 	}
 	if i := bytes.Index(b, []byte(cfStartMark)); i >= 0 {
 		rest := b[i+len(cfStartMark):]
-		if j := bytes.Index(rest, []byte(cfEndMark)); j >= 0 {
-			return string(rest[:j])
+		if before, _, ok := bytes.Cut(rest, []byte(cfEndMark)); ok {
+			return string(before)
 		}
 		return string(rest)
 	}

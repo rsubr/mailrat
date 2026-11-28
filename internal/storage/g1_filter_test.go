@@ -78,7 +78,7 @@ func TestG1FilteredPaging(t *testing.T) {
 	s := openTestStore(t)
 	s.UpsertAccount(storage.Account{ID: "acc1", Email: "a@x.test", TokenJSON: `{}`})                 //nolint:errcheck
 	s.UpsertLabel(storage.Label{ID: "INBOX", AccountID: "acc1", Name: "INBOX", LabelType: "system"}) //nolint:errcheck
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		id := fmt.Sprintf("m%02d", i)
 		s.UpsertMessage(storage.Message{ID: id, ThreadID: "t" + id, AccountID: "acc1", InternalDate: int64(100 - i), IsUnread: i%2 == 0}) //nolint:errcheck
 		s.SetMessageLabels("acc1", id, []string{"INBOX"})                                                                                 //nolint:errcheck

@@ -76,7 +76,7 @@ func TestMIMEReferencesFolded(t *testing.T) {
 	refs := strings.Join(ids(15), " ")
 	raw := buildRaw(OutboundMessage{From: "me@x.com", To: "a@x.com", Body: "hi", InReplyTo: "<r14@x>", References: refs})
 	head, _, _ := strings.Cut(raw, "\r\n\r\n")
-	for _, l := range strings.Split(head, "\r\n") {
+	for l := range strings.SplitSeq(head, "\r\n") {
 		if len(l) > 78 {
 			t.Errorf("line over 78: %q", l)
 		}

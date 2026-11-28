@@ -58,7 +58,7 @@ func bgOf(n *html.Node) (color.NRGBA, bool) {
 	if v := attr(n, "bgcolor"); v != "" {
 		set(v)
 	}
-	for _, decl := range strings.Split(attr(n, "style"), ";") {
+	for decl := range strings.SplitSeq(attr(n, "style"), ";") {
 		k, v, found := strings.Cut(decl, ":")
 		if !found {
 			continue
@@ -67,7 +67,7 @@ func bgOf(n *html.Node) (color.NRGBA, bool) {
 		case "background-color":
 			set(v)
 		case "background":
-			for _, t := range strings.Fields(v) {
+			for t := range strings.FieldsSeq(v) {
 				if strings.Contains(t, "(") && !strings.HasPrefix(strings.ToLower(t), "rgb(") {
 					continue
 				}

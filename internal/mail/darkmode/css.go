@@ -205,7 +205,7 @@ func (sh *sheet) add(src string, unsupported func(string)) {
 			continue
 		}
 		ds := splitDecls(body)
-		for _, s := range strings.Split(prelude, ",") {
+		for s := range strings.SplitSeq(prelude, ",") {
 			sel, ok, silent := parseSimple(s)
 			if !ok {
 				if !silent && strings.TrimSpace(s) != "" {
@@ -264,7 +264,7 @@ func (sh *sheet) cascade(n *html.Node, inline string) []decl {
 	var cands []*rule
 	if sh != nil && sh.n > 0 {
 		classes := map[string]bool{}
-		for _, c := range strings.Fields(attrVal(n, "class")) {
+		for c := range strings.FieldsSeq(attrVal(n, "class")) {
 			classes[c] = true
 		}
 		cands = append(cands, sh.universal...)

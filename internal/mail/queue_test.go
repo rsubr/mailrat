@@ -184,7 +184,7 @@ func TestOpDroppedAfterMaxAttempts(t *testing.T) {
 		nil,
 		func(storage.PendingOp, error) { drops++ })
 	_ = q.Enqueue(storage.OpMarkUnread, "a1", "m1")
-	for i := 0; i < MaxOpAttempts; i++ {
+	for range MaxOpAttempts {
 		q.Drain(context.Background())
 	}
 	if drops != 1 {

@@ -138,7 +138,7 @@ func readerOpen(t *testing.T, opts ...testOpt) (*UI, *fakeBackend) {
 
 func readerMsgs(n int) []desktop.MessageItem {
 	var ms []desktop.MessageItem
-	for i := 0; i < n; i++ {
+	for i := range n {
 		id := string(rune('a' + i))
 		ms = append(ms, desktop.MessageItem{ID: id, ThreadID: "t3", AccountID: "a1", Subject: "S",
 			FromAddr: "P" + id + " <" + id + "@x.com>", ToAddr: "n@x.com", Snippet: "snip-" + id, Body: "body-" + id, Date: msAt(n - i)})

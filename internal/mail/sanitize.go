@@ -147,7 +147,7 @@ func safeURL(v string, prefixes ...string) bool {
 
 func sanitizeStyle(v string) string {
 	var parts []string
-	for _, decl := range strings.Split(v, ";") {
+	for decl := range strings.SplitSeq(v, ";") {
 		k, val, ok := strings.Cut(decl, ":")
 		if !ok {
 			continue

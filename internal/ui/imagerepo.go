@@ -80,10 +80,7 @@ func downscaleImage(data []byte, maxW int) []byte {
 	if err != nil {
 		return data
 	}
-	h := cfg.Height * maxW / cfg.Width
-	if h < 1 {
-		h = 1
-	}
+	h := max(cfg.Height*maxW/cfg.Width, 1)
 	dst := image.NewNRGBA(image.Rect(0, 0, maxW, h))
 	xdraw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, src.Bounds(), xdraw.Src, nil)
 	var out bytes.Buffer

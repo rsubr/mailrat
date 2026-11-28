@@ -757,7 +757,7 @@ func IsPermanent(err error) bool {
 func withRetry[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 	var zero T
 	const maxAttempts = 5
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for attempt := range maxAttempts {
 		result, err := fn()
 		if err == nil {
 			return result, nil

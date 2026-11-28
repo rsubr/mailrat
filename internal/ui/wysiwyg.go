@@ -355,7 +355,7 @@ func (w *Wysiwyg) hit(x, y float32) wyPos {
 		rs := []rune(s.text)
 		pos = wyPos{l.p, s.off + len(rs)}
 		if x < s.x+s.w {
-			for k := 0; k < len(rs); k++ {
+			for k := range rs {
 				if x < (segPrefixX(s, k)+segPrefixX(s, k+1))/2 {
 					return wyPos{l.p, s.off + k}
 				}

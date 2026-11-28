@@ -81,7 +81,7 @@ func (s *Store) ListContacts(accountID string) ([]Contact, error) {
 
 func scanContacts(rows interface {
 	Next() bool
-	Scan(...interface{}) error
+	Scan(...any) error
 	Err() error
 }) ([]Contact, error) {
 	var out []Contact
@@ -99,7 +99,7 @@ func scanContacts(rows interface {
 // (all accounts when accountID is "" or "unified").
 func (s *Store) RecentAddressHeaders(accountID string, limit int) ([]string, error) {
 	q := `SELECT from_addr, to_addr FROM messages `
-	args := []interface{}{}
+	args := []any{}
 	if accountID != "" && accountID != "unified" {
 		q += `WHERE account_id = ? `
 		args = append(args, accountID)

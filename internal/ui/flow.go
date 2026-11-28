@@ -60,7 +60,7 @@ func (f flowLayout) Layout(o []fyne.CanvasObject, s fyne.Size) {
 // last word and wrap along with it.
 func subjectFlow(subject string, size float32, chips []fyne.CanvasObject, wrapW float32) fyne.CanvasObject {
 	var objs []fyne.CanvasObject
-	for _, w := range strings.Fields(subject) {
+	for w := range strings.FieldsSeq(subject) {
 		t := canvas.NewText(w+" ", fg())
 		t.TextSize, t.TextStyle = size, fyne.TextStyle{Bold: true}
 		objs = append(objs, t)

@@ -158,7 +158,7 @@ func (r *htmlRenderer) plain(s string) {
 }
 
 func (r *htmlRenderer) emitPlain(s string) {
-	for _, para := range strings.Split(s, "\n\n") {
+	for para := range strings.SplitSeq(s, "\n\n") {
 		last := 0
 		for _, m := range urlRe.FindAllStringIndex(para, -1) {
 			r.text(para[last:m[0]], textStyle{pre: true})
@@ -524,7 +524,7 @@ func (r *htmlRenderer) styleFor(n *html.Node, st textStyle) textStyle {
 		}
 	}
 	if style := attr(n, "style"); style != "" {
-		for _, decl := range strings.Split(style, ";") {
+		for decl := range strings.SplitSeq(style, ";") {
 			k, v, ok := strings.Cut(decl, ":")
 			if !ok {
 				continue

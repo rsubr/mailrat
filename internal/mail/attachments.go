@@ -72,8 +72,8 @@ func (c *AttachmentCache) Get(ctx context.Context, src AttachmentSource, account
 	}
 
 	// Inline attachments (synthetic "name:" ID) have no Gmail API path.
-	if strings.HasPrefix(attachmentID, "name:") {
-		return nil, "", fmt.Errorf("attachment %q not yet downloaded; sync to cache it", strings.TrimPrefix(attachmentID, "name:"))
+	if after, ok := strings.CutPrefix(attachmentID, "name:"); ok {
+		return nil, "", fmt.Errorf("attachment %q not yet downloaded; sync to cache it", after)
 	}
 
 	key := accountID + "\x00" + messageID + "\x00" + attachmentID
@@ -200,10 +200,8 @@ func (c *AttachmentCache) waitThreadIdle(ctx context.Context) error {
 func (c *AttachmentCache) download(ctx context.Context, src AttachmentSource, accountID string, jobs []storage.MissingAttachment, workers int, yield bool, onErr func(error)) error {
 	ch := make(chan storage.MissingAttachment)
 	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range workers {
+		wg.Go(func() {
 			for j := range ch {
 				// Sync work waits for thread-open prefetch; a download already
 				// in flight is never interrupted, and a thread request for it
@@ -215,7 +213,7 @@ func (c *AttachmentCache) download(ctx context.Context, src AttachmentSource, ac
 					onErr(err)
 				}
 			}
-		}()
+		})
 	}
 feed:
 	for _, j := range jobs {
