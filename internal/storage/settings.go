@@ -25,6 +25,8 @@ func (s *Store) GetAccountSettings(accountID string) (AccountSettings, error) {
 }
 
 func (s *Store) UpsertAccountSettings(st AccountSettings) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 		INSERT INTO account_settings (account_id, sync_period)
 		VALUES (?, ?)

@@ -29,6 +29,8 @@ type PendingOp struct {
 // message_id) tuple is replaced, which moves it to the back of the queue so
 // that replay order always matches the order the user acted in.
 func (s *Store) AddPendingOp(opType, accountID, messageID string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(
 		`INSERT OR REPLACE INTO pending_ops (op_type, account_id, message_id, created_at)
 		 VALUES (?, ?, ?, ?)`,
@@ -60,6 +62,8 @@ func (s *Store) ListPendingOps() ([]PendingOp, error) {
 
 // DeletePendingOp removes a successfully applied operation.
 func (s *Store) DeletePendingOp(id int64) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM pending_ops WHERE id = ?`, id)
 	return err
 }

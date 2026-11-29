@@ -16,6 +16,8 @@ type Attachment struct {
 
 // UpsertAttachments replaces all attachment records for (accountID, messageID).
 func (s *Store) UpsertAttachments(accountID, messageID string, attachments []Attachment) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -181,6 +183,8 @@ func (s *Store) ListMissingAttachmentRows(accountID string, sinceMs int64, limit
 
 // UpdateAttachmentData writes binary data into an existing attachment row.
 func (s *Store) UpdateAttachmentData(accountID, messageID, attachmentID string, data []byte) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(
 		`UPDATE attachments SET data = ?
 		 WHERE message_id = ? AND account_id = ? AND attachment_id = ?`,

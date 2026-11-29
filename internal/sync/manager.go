@@ -4,21 +4,25 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	stdsync "sync"
 
 	"github.com/mailrat/mailrat/internal/gmail"
 	"github.com/mailrat/mailrat/internal/storage"
 )
 
-// BodyFetchLimit is the max number of uncached messages to fetch bodies for per sync.
+// BodyFetchLimit is the batch size for attachment prefetch. Body fetching is no
+// longer capped by it: it drains the whole backlog within bodyBudget.
 const BodyFetchLimit = 50
+
+// incrementalFullMax is the most new messages an incremental sync fetches in
+// full (body included) in one go; a bigger burst fetches metadata only and
+// leaves the bodies to the backlog pass.
+const incrementalFullMax = 200
 
 // Manager orchestrates sync operations for an account.
 type Manager struct {
 	store    *storage.Store
 	client   *gmail.Client
 	reporter progressReporter
-	writeMu  stdsync.Mutex // serialises store writes made from concurrent fetches
 	held     func(accountID, threadID string) bool
 }
 
@@ -28,15 +32,6 @@ func (m *Manager) SetHeld(held func(accountID, threadID string) bool) { m.held =
 
 func (m *Manager) isHeld(accountID, threadID string) bool {
 	return m.held != nil && m.held(accountID, threadID)
-}
-
-// isHeldMessage is isHeld for a message ID.
-func (m *Manager) isHeldMessage(accountID, messageID string) bool {
-	if m.held == nil {
-		return false
-	}
-	msg, err := m.store.GetMessage(accountID, messageID)
-	return err == nil && m.held(accountID, msg.ThreadID)
 }
 
 // NewManager creates a SyncManager.
@@ -70,28 +65,40 @@ func (m *Manager) InitialSync(ctx context.Context, accountID string, defaultDays
 	}
 	m.reporter.Printf("Starting initial sync for account %s (base: last %d days)...\n", accountID, defaultDays)
 
-	seen := make(seenMessages)
-	// Labels without their own scope get the account-wide default window.
-	if q := initialSyncQuery(defaultDays); q != "" {
-		if _, err := m.fetchAndStore(ctx, accountID, q, 0, seen); err != nil {
-			return fmt.Errorf("base sync: %w", err)
-		}
+	seen := newSeen()
+	// Each query lists page by page and commits every page as it is fetched,
+	// so mail appears progressively and a restart skips what is stored. The
+	// queries run concurrently; seen dedupes IDs across them.
+	plans := buildLabelPlans(configs, false)
+	base := initialSyncQuery(defaultDays) // labels without their own scope get this window
+	jobs := len(plans)
+	if base != "" {
+		jobs++
 	}
-
-	for _, plan := range buildLabelPlans(configs, false) {
+	err = forEachParallel(ctx, jobs, planParallel, func(i int) error {
+		if base != "" {
+			if i == 0 {
+				if _, err := m.fetchAndStore(ctx, accountID, base, 0, seen); err != nil {
+					return fmt.Errorf("base sync: %w", err)
+				}
+				return nil
+			}
+			i--
+		}
+		plan := plans[i]
 		if plan.query != "" {
 			m.reporter.Printf("Fetching label %q (%s)...\n", plan.config.LabelName, plan.query)
 			if _, err := m.fetchAndStore(ctx, accountID, plan.query, plan.limit, seen); err != nil {
-				if ctx.Err() != nil {
-					return ctx.Err()
+				if ctx.Err() == nil {
+					m.reporter.Warnf("failed to fetch label %q: %v\n", plan.config.LabelName, err)
 				}
-				m.reporter.Warnf("failed to fetch label %q: %v\n", plan.config.LabelName, err)
-				continue
+				return nil // not marked backfilled; the next backfill retries it
 			}
 		}
-		if err := m.markBackfilled(plan.config); err != nil {
-			return err
-		}
+		return m.markBackfilled(plan.config)
+	})
+	if err != nil {
+		return err
 	}
 
 	// The previous batch of Inbox mail beyond the window, without attachments.
@@ -110,7 +117,7 @@ func (m *Manager) InitialSync(ctx context.Context, accountID string, defaultDays
 		return err
 	}
 
-	m.reporter.Printf("Initial sync complete: %d messages stored\n", len(seen))
+	m.reporter.Printf("Initial sync complete: %d messages stored\n", seen.Len())
 	return nil
 }
 
@@ -128,20 +135,19 @@ func (m *Manager) IncrementalSync(ctx context.Context, accountID string) error {
 		return fmt.Errorf("get history: %w", err)
 	}
 
-	// New messages: skip ones already stored, fetch the rest concurrently.
-	var fresh []string
-	for _, id := range resp.AddedIDs {
-		if !m.store.HasMessage(accountID, id) {
-			fresh = append(fresh, id)
-		}
+	// New messages: skip ones already stored, fetch the rest concurrently, in
+	// full when there are few so each costs one request instead of two.
+	fresh, err := m.missingIDs(accountID, resp.AddedIDs)
+	if err != nil {
+		return err
 	}
-	var metas []gmail.MessageMeta
+	var newMetas []storage.SyncMeta
 	if len(fresh) > 0 {
 		var fetchErr error
-		metas, fetchErr = m.client.GetMessageMetas(ctx, fresh)
+		newMetas, fetchErr = m.fetchNew(ctx, accountID, fresh)
 		if fetchErr != nil {
 			// Keep what was fetched, but not the cursor: the next sync replays.
-			if err := m.storeMessageMetadata(accountID, metas...); err != nil {
+			if err := m.storeBatch(accountID, storage.SyncBatch{Metas: newMetas}); err != nil {
 				return err
 			}
 			return fmt.Errorf("fetch new messages: %w", fetchErr)
@@ -152,11 +158,11 @@ func (m *Manager) IncrementalSync(ctx context.Context, accountID string) error {
 		skip[id] = struct{}{}
 	}
 	edits, stats := m.historyEdits(accountID, resp.Events, skip)
-	stats.added = len(metas)
+	stats.added = len(newMetas)
 
 	// New messages, label changes, deletions and the cursor commit together, so
 	// a crash replays the whole batch from the old cursor (all steps idempotent).
-	batch := storage.SyncBatch{Metas: m.syncMetas(accountID, metas), Edits: edits, DeleteIDs: resp.DeletedIDs}
+	batch := storage.SyncBatch{Metas: newMetas, Edits: edits, DeleteIDs: resp.DeletedIDs}
 	if resp.HistoryID > 0 {
 		batch.HistoryID = strconv.FormatUint(resp.HistoryID, 10)
 	}
@@ -168,9 +174,12 @@ func (m *Manager) IncrementalSync(ctx context.Context, accountID string) error {
 	return nil
 }
 
-// FetchBodies fetches the full body for messages that only have metadata.
-func (m *Manager) FetchBodies(ctx context.Context, accountID string, limit int) error {
-	msgs, err := m.store.ListUncachedBodies(accountID, limit)
+// FetchBodies fetches the full body for messages that only have metadata,
+// newest first, until the backlog is empty or the time budget runs out. The
+// limit argument is ignored; it only remains for callers written when each
+// sync fetched a fixed batch.
+func (m *Manager) FetchBodies(ctx context.Context, accountID string, _ int) error {
+	msgs, err := m.store.ListUncachedBodies(accountID, allBacklog)
 	if err != nil {
 		return err
 	}
@@ -193,11 +202,13 @@ func (m *Manager) BackfillFromConfigs(ctx context.Context, accountID string, con
 		return err
 	}
 
-	seen := make(seenMessages)
-	for _, plan := range buildLabelPlans(configs, true) {
-		if err := m.runBackfillPlan(ctx, accountID, plan, seen); err != nil {
-			return err
-		}
+	seen := newSeen()
+	plans := buildLabelPlans(configs, true)
+	err = forEachParallel(ctx, len(plans), planParallel, func(i int) error {
+		return m.runBackfillPlan(ctx, accountID, plans[i], seen)
+	})
+	if err != nil {
+		return err
 	}
 
 	if err := m.fetchConfiguredBodies(ctx, accountID, configs); err != nil {
@@ -208,9 +219,10 @@ func (m *Manager) BackfillFromConfigs(ctx context.Context, accountID string, con
 }
 
 // FetchBodiesForLabels fetches bodies/attachment metadata for metadata-only
-// messages that carry at least one of the given label IDs.
-func (m *Manager) FetchBodiesForLabels(ctx context.Context, accountID string, labelIDs []string, limit int) error {
-	msgs, err := m.store.ListUncachedBodiesForLabels(accountID, labelIDs, limit)
+// messages that carry at least one of the given label IDs. Like FetchBodies it
+// drains the backlog and ignores the limit argument.
+func (m *Manager) FetchBodiesForLabels(ctx context.Context, accountID string, labelIDs []string, _ int) error {
+	msgs, err := m.store.ListUncachedBodiesForLabels(accountID, labelIDs, allBacklog)
 	if err != nil {
 		return err
 	}
@@ -219,22 +231,33 @@ func (m *Manager) FetchBodiesForLabels(ctx context.Context, accountID string, la
 	return m.fetchBodiesIntoStore(ctx, accountID, msgs)
 }
 
-// fetchAndStore lists message IDs for query (limit 0 = all), skips messages
-// already stored or seen, and fetches metadata for the rest concurrently.
-// It returns how many messages were stored.
-func (m *Manager) fetchAndStore(ctx context.Context, accountID, query string, limit int64, seen seenMessages) (int, error) {
-	ids, err := m.client.ListMessageIDs(ctx, query, limit)
-	if err != nil {
-		return 0, fmt.Errorf("list messages (%s): %w", query, err)
-	}
-	var fresh []string
-	for _, id := range ids {
-		if seen.Skip(id) || m.store.HasMessage(accountID, id) {
-			continue
+// fetchAndStore lists message IDs for query (limit 0 = all) a page at a time.
+// Each page skips messages already stored or seen, fetches metadata for the
+// rest concurrently and commits, before the next page is listed. It returns how
+// many messages were stored. No history cursor is written, so an interrupted
+// run just repeats and skips what is already stored.
+func (m *Manager) fetchAndStore(ctx context.Context, accountID, query string, limit int64, seen *seenMessages) (int, error) {
+	total := 0
+	err := m.client.ListMessageIDsPages(ctx, query, limit, func(ids []string) error {
+		existing, err := m.store.ExistingMessageIDs(accountID, ids)
+		if err != nil {
+			return err
 		}
-		fresh = append(fresh, id)
+		var fresh []string
+		for _, id := range ids {
+			if _, ok := existing[id]; ok || seen.Skip(id) {
+				continue
+			}
+			fresh = append(fresh, id)
+		}
+		n, err := m.fetchAndStoreMetas(ctx, accountID, fresh)
+		total += n
+		return err
+	})
+	if err != nil {
+		return total, fmt.Errorf("sync messages (%s): %w", query, err)
 	}
-	return m.fetchAndStoreMetas(ctx, accountID, fresh)
+	return total, nil
 }
 
 func (m *Manager) fetchAndStoreMetas(ctx context.Context, accountID string, ids []string) (int, error) {
@@ -246,6 +269,38 @@ func (m *Manager) fetchAndStoreMetas(ctx context.Context, accountID string, ids 
 		return 0, err
 	}
 	return len(metas), fetchErr
+}
+
+// missingIDs returns the distinct ids not yet stored, in order.
+func (m *Manager) missingIDs(accountID string, ids []string) ([]string, error) {
+	existing, err := m.store.ExistingMessageIDs(accountID, ids)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, id := range ids {
+		if _, ok := existing[id]; !ok {
+			existing[id] = struct{}{} // also dedupes repeats in ids
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// fetchNew fetches new messages: in full (one request each) up to
+// incrementalFullMax, otherwise metadata only. It returns what was fetched
+// even on error.
+func (m *Manager) fetchNew(ctx context.Context, accountID string, ids []string) ([]storage.SyncMeta, error) {
+	if len(ids) > incrementalFullMax {
+		metas, err := m.client.GetMessageMetas(ctx, ids)
+		return m.syncMetas(accountID, metas), err
+	}
+	fulls, err := m.client.GetMessages(ctx, ids)
+	out := make([]storage.SyncMeta, len(fulls))
+	for i, f := range fulls {
+		out[i] = m.fullSyncMeta(accountID, f)
+	}
+	return out, err
 }
 
 // LoadOlder fetches up to n messages for a label that are older than anything
@@ -266,7 +321,7 @@ func (m *Manager) LoadOlder(ctx context.Context, accountID, labelID string, n in
 	if oldest, err := m.store.OldestMessageDate(accountID, labelID); err == nil && oldest > 0 {
 		query += fmt.Sprintf(" before:%d", oldest/1000)
 	}
-	return m.fetchAndStore(ctx, accountID, query, int64(n), make(seenMessages))
+	return m.fetchAndStore(ctx, accountID, query, int64(n), newSeen())
 }
 
 // RefreshThread re-reads a thread's messages and labels from Gmail, replacing

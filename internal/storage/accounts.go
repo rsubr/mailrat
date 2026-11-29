@@ -16,6 +16,8 @@ type Account struct {
 }
 
 func (s *Store) UpsertAccount(a Account) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 		INSERT INTO accounts (id, email, token_json, history_id, photo_url, display_name)
 		VALUES (?, ?, ?, ?, ?, ?)
@@ -59,6 +61,8 @@ func (s *Store) ListAccounts() ([]Account, error) {
 }
 
 func (s *Store) DeleteAccount(id string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM accounts WHERE id = ?`, id)
 	return err
 }
@@ -67,6 +71,8 @@ func (s *Store) DeleteAccount(id string) error {
 // changes) and its history cursor so the next sync is a first sync. Labels,
 // settings and sync scopes are kept; scopes are marked for backfill again.
 func (s *Store) ResetAccountMail(accountID string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -87,11 +93,15 @@ func (s *Store) ResetAccountMail(accountID string) error {
 }
 
 func (s *Store) UpdateAccountDisplayName(id, name string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE accounts SET display_name = ? WHERE id = ?`, name, id)
 	return err
 }
 
 func (s *Store) UpdateHistoryID(accountID, historyID string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE accounts SET history_id = ? WHERE id = ?`, historyID, accountID)
 	return err
 }

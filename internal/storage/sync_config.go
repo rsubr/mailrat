@@ -11,6 +11,8 @@ type SyncConfig struct {
 }
 
 func (s *Store) UpsertSyncConfig(c SyncConfig) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	// Preserve existing backfilled value — UpsertSyncConfig is called from the
 	// TUI config save and must not reset a completed backfill.
 	_, err := s.db.Exec(`
@@ -55,6 +57,8 @@ func (s *Store) ListSyncConfigs(accountID string) ([]SyncConfig, error) {
 
 // MarkSyncConfigBackfilled records that the historical backfill for a label is done.
 func (s *Store) MarkSyncConfigBackfilled(labelID, accountID string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 		UPDATE sync_config SET backfilled = 1
 		WHERE label_id = ? AND account_id = ?

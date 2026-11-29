@@ -225,7 +225,7 @@ func TestPragmasOnEveryConnection(t *testing.T) {
 		conns = append(conns, c)
 	}
 	want := map[string]string{
-		"foreign_keys": "1", "busy_timeout": "5000", "journal_mode": "wal",
+		"foreign_keys": "1", "busy_timeout": "30000", "journal_mode": "wal",
 		"synchronous": "1", "cache_size": "-2000", "temp_store": "1", "mmap_size": "0",
 	}
 	for i, c := range conns {

@@ -12,6 +12,8 @@ type SendAs struct {
 
 // ReplaceSendAs atomically replaces the account's cached aliases.
 func (s *Store) ReplaceSendAs(accountID string, list []SendAs) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

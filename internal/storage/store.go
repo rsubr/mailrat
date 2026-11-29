@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -13,6 +14,10 @@ import (
 // Store is the central database handle.
 type Store struct {
 	db *sql.DB
+	// wmu serialises every mutating Store method so concurrent account syncs and
+	// UI writes queue in Go instead of contending for SQLite's single write
+	// lock (SQLITE_BUSY). Methods must not call each other while holding it.
+	wmu sync.Mutex
 }
 
 // Open opens (or creates) the SQLite database at path and applies the schema.
@@ -43,7 +48,7 @@ func Open(path string) (*Store, error) {
 // pragmas are applied by the driver to every pooled connection (per-connection
 // settings cannot be set with a one-off db.Exec).
 var pragmas = []string{
-	"busy_timeout(5000)",
+	"busy_timeout(30000)",
 	"journal_mode(WAL)",
 	"synchronous(NORMAL)",
 	"foreign_keys(1)",
@@ -60,6 +65,11 @@ func dsn(path string) string {
 	}
 	var b strings.Builder
 	b.WriteString(path)
+	// Take the write lock when a transaction begins (waiting up to
+	// busy_timeout) rather than failing with SQLITE_BUSY when a deferred
+	// transaction upgrades from read to write.
+	b.WriteString(sep + "_txlock=immediate")
+	sep = "&"
 	for _, p := range pragmas {
 		b.WriteString(sep + "_pragma=" + url.QueryEscape(p))
 		sep = "&"

@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"errors"
+	"strings"
 )
 
 type Label struct {
@@ -15,6 +16,8 @@ type Label struct {
 }
 
 func (s *Store) UpsertLabel(l Label) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 		INSERT INTO labels (id, account_id, name, label_type, text_color, background_color)
 		VALUES (?, ?, ?, ?, ?, ?)
@@ -54,6 +57,8 @@ func (s *Store) ListLabels(accountID string) ([]Label, error) {
 const AllMailLabelID = "ALL_MAIL"
 
 func (s *Store) SetMessageLabels(accountID, messageID string, labelIDs []string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -147,6 +152,8 @@ func (s *Store) GetMessageLabelIDs(accountID, messageID string) ([]string, error
 // ModifyLabels adds and removes labels on a message, or on every message of a
 // thread when thread is true. Adding or removing UNREAD also updates is_unread.
 func (s *Store) ModifyLabels(accountID, targetID string, thread bool, add, remove []string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	col := "id"
 	if thread {
 		col = "thread_id"
@@ -210,10 +217,77 @@ func (s *Store) HasMessage(accountID, messageID string) bool {
 	return err == nil
 }
 
+// ExistingMessageIDs returns which of ids are stored for the account, in one
+// query per chunk.
+func (s *Store) ExistingMessageIDs(accountID string, ids []string) (map[string]struct{}, error) {
+	out := make(map[string]struct{}, len(ids))
+	err := forChunks(ids, func(chunk []string) error {
+		rows, err := s.db.Query(`SELECT id FROM messages WHERE account_id = ? AND id IN (`+placeholders(len(chunk))+`)`, chunkArgs(accountID, chunk)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			out[id] = struct{}{}
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// MessageThreadIDs maps each stored message among ids to its thread ID.
+func (s *Store) MessageThreadIDs(accountID string, ids []string) (map[string]string, error) {
+	out := make(map[string]string, len(ids))
+	err := forChunks(ids, func(chunk []string) error {
+		rows, err := s.db.Query(`SELECT id, thread_id FROM messages WHERE account_id = ? AND id IN (`+placeholders(len(chunk))+`)`, chunkArgs(accountID, chunk)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, thread string
+			if err := rows.Scan(&id, &thread); err != nil {
+				return err
+			}
+			out[id] = thread
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+const idChunk = 500
+
+func forChunks(ids []string, fn func(chunk []string) error) error {
+	for start := 0; start < len(ids); start += idChunk {
+		if err := fn(ids[start:min(start+idChunk, len(ids))]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func placeholders(n int) string { return strings.TrimSuffix(strings.Repeat("?,", n), ",") }
+
+func chunkArgs(accountID string, chunk []string) []any {
+	args := make([]any, 0, len(chunk)+1)
+	args = append(args, accountID)
+	for _, id := range chunk {
+		args = append(args, id)
+	}
+	return args
+}
+
 // DeleteMessage removes a stored message; its labels and attachments cascade.
 // The thread row goes too when no messages remain. Deleting a message that is
 // not stored is a no-op.
 func (s *Store) DeleteMessage(accountID, messageID string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

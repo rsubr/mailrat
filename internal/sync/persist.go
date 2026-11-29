@@ -3,20 +3,37 @@ package sync
 import (
 	"context"
 	"fmt"
+	"math"
 	stdsync "sync"
+	"time"
 
 	"github.com/mailrat/mailrat/internal/gmail"
 	"github.com/mailrat/mailrat/internal/storage"
 )
 
-type seenMessages map[string]struct{}
+// seenMessages dedupes message IDs across concurrent queries.
+type seenMessages struct {
+	mu  stdsync.Mutex
+	ids map[string]struct{}
+}
 
-func (s seenMessages) Skip(messageID string) bool {
-	if _, exists := s[messageID]; exists {
+func newSeen() *seenMessages { return &seenMessages{ids: make(map[string]struct{})} }
+
+// Skip reports whether messageID was already seen, marking it seen.
+func (s *seenMessages) Skip(messageID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.ids[messageID]; exists {
 		return true
 	}
-	s[messageID] = struct{}{}
+	s.ids[messageID] = struct{}{}
 	return false
+}
+
+func (s *seenMessages) Len() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.ids)
 }
 
 type historyStats struct {
@@ -25,7 +42,14 @@ type historyStats struct {
 }
 
 // maxParallel bounds concurrent full-message fetches.
-const maxParallel = 2
+const maxParallel = 8
+
+// bodyBudget is how long one body-fetch pass may run before it yields; the
+// rest of the backlog continues on the next sync.
+const bodyBudget = 5 * time.Minute
+
+// planParallel bounds label queries listed and fetched concurrently.
+const planParallel = 4
 
 // syncMeta converts fetched metadata to a store write. Labels of a held thread
 // are kept while its local change is still undoable.
@@ -70,8 +94,6 @@ func (m *Manager) syncMetas(accountID string, metas []gmail.MessageMeta) []stora
 }
 
 func (m *Manager) storeBatch(accountID string, b storage.SyncBatch) error {
-	m.writeMu.Lock()
-	defer m.writeMu.Unlock()
 	if err := m.store.ApplySyncBatch(accountID, b); err != nil {
 		return fmt.Errorf("store sync batch: %w", err)
 	}
@@ -80,25 +102,39 @@ func (m *Manager) storeBatch(accountID string, b storage.SyncBatch) error {
 
 // historyEdits turns label history events into store edits; messages in skip
 // were just fetched fresh from Gmail, so their labels are already current.
+// Held threads are looked up with one query for all events.
 func (m *Manager) historyEdits(accountID string, events []gmail.HistoryEvent, skip map[string]struct{}) ([]storage.SyncLabelEdit, historyStats) {
 	var stats historyStats
-	var edits []storage.SyncLabelEdit
+	var changes []*gmail.LabelChange
+	var adds []bool
+	var ids []string
 	for _, event := range events {
-		var c *gmail.LabelChange
-		var add bool
 		switch {
 		case event.LabelsAdded != nil:
-			c, add = event.LabelsAdded, true
+			changes, adds = append(changes, event.LabelsAdded), append(adds, true)
 		case event.LabelsRemoved != nil:
-			c = event.LabelsRemoved
+			changes, adds = append(changes, event.LabelsRemoved), append(adds, false)
 		default:
 			continue
 		}
-		if _, fresh := skip[c.MessageID]; fresh || m.isHeldMessage(accountID, c.MessageID) {
+		if c := changes[len(changes)-1]; m.held != nil {
+			ids = append(ids, c.MessageID)
+		}
+	}
+	var threads map[string]string
+	if len(ids) > 0 {
+		threads, _ = m.store.MessageThreadIDs(accountID, ids) // on error nothing counts as held
+	}
+	var edits []storage.SyncLabelEdit
+	for i, c := range changes {
+		if _, fresh := skip[c.MessageID]; fresh {
+			continue
+		}
+		if t, ok := threads[c.MessageID]; ok && m.held(accountID, t) {
 			continue
 		}
 		e := storage.SyncLabelEdit{MessageID: c.MessageID}
-		if add {
+		if adds[i] {
 			e.Add = c.LabelIDs
 		} else {
 			e.Remove = c.LabelIDs
@@ -109,21 +145,59 @@ func (m *Manager) historyEdits(accountID string, events []gmail.HistoryEvent, sk
 	return edits, stats
 }
 
-func (m *Manager) fetchBodiesIntoStore(ctx context.Context, accountID string, msgs []storage.Message) error {
-	return forEachParallel(len(msgs), func(i int) error {
-		return m.fetchAndStoreBody(ctx, accountID, msgs[i])
-	})
+// fullSyncMeta is syncMeta for a message fetched with its body and attachments.
+func (m *Manager) fullSyncMeta(accountID string, full gmail.Message) storage.SyncMeta {
+	sm := m.syncMeta(accountID, full.MessageMeta)
+	sm.Msg.Body = full.Body
+	sm.Msg.CacheState = storage.CacheBodyCached
+	sm.Atts = storeAttachments(full.Attachments)
+	return sm
 }
 
-// forEachParallel runs fn(0..n-1) on up to maxParallel goroutines and returns the first error.
-func forEachParallel(n int, fn func(i int) error) error {
+func storeAttachments(in []gmail.Attachment) []storage.Attachment {
+	atts := make([]storage.Attachment, len(in))
+	for i, a := range in {
+		// Bytes of non-inline attachments are cached after sync by the
+		// background attachment prefetch, so they never block sync.
+		atts[i] = storage.Attachment{
+			Name:         a.Name,
+			MimeType:     a.MimeType,
+			Size:         a.Size,
+			AttachmentID: a.AttachmentID,
+			Data:         a.InlineData,
+		}
+	}
+	return atts
+}
+
+// fetchBodiesIntoStore fetches every message in msgs (newest first) with
+// maxParallel workers until done, bodyBudget runs out or ctx is cancelled. A
+// spent budget is not an error: the backlog resumes on the next sync.
+func (m *Manager) fetchBodiesIntoStore(ctx context.Context, accountID string, msgs []storage.Message) error {
+	bctx, cancel := context.WithTimeout(ctx, bodyBudget)
+	defer cancel()
+	err := forEachParallel(bctx, len(msgs), maxParallel, func(i int) error {
+		return m.fetchAndStoreBody(bctx, accountID, msgs[i])
+	})
+	if ctx.Err() == nil && bctx.Err() != nil {
+		return nil
+	}
+	return err
+}
+
+// forEachParallel runs fn(0..n-1) on up to workers goroutines and returns the
+// first error. Once ctx is done no further calls start.
+func forEachParallel(ctx context.Context, n, workers int, fn func(i int) error) error {
 	var (
 		wg       stdsync.WaitGroup
 		mu       stdsync.Mutex
 		firstErr error
 	)
-	sem := make(chan struct{}, maxParallel)
+	sem := make(chan struct{}, workers)
 	for i := range n {
+		if ctx.Err() != nil {
+			break
+		}
 		sem <- struct{}{}
 		wg.Add(1)
 		go func() {
@@ -138,18 +212,21 @@ func forEachParallel(n int, fn func(i int) error) error {
 		}()
 	}
 	wg.Wait()
+	if firstErr == nil {
+		firstErr = ctx.Err()
+	}
 	return firstErr
 }
 
 func (m *Manager) fetchAndStoreBody(ctx context.Context, accountID string, msg storage.Message) error {
 	full, err := m.client.GetMessage(ctx, msg.ID)
 	if gmail.IsNotFound(err) { // deleted on the server since it was listed
-		m.writeMu.Lock()
-		defer m.writeMu.Unlock()
 		return m.store.DeleteMessage(accountID, msg.ID)
 	}
 	if err != nil {
-		m.reporter.Warnf("failed to fetch body for %s: %v\n", msg.ID, err)
+		if ctx.Err() == nil {
+			m.reporter.Warnf("failed to fetch body for %s: %v\n", msg.ID, err)
+		}
 		return nil
 	}
 
@@ -157,21 +234,10 @@ func (m *Manager) fetchAndStoreBody(ctx context.Context, accountID string, msg s
 	msg.ReplyTo, msg.References, msg.InReplyTo, msg.HeadersKnown = full.ReplyTo, full.References, full.InReplyTo, true
 	msg.CacheState = storage.CacheBodyCached
 
-	atts := make([]storage.Attachment, len(full.Attachments))
-	for i, a := range full.Attachments {
-		// Bytes of non-inline attachments are cached after sync by the
-		// background attachment prefetch, so they never block sync.
-		atts[i] = storage.Attachment{
-			Name:         a.Name,
-			MimeType:     a.MimeType,
-			Size:         a.Size,
-			AttachmentID: a.AttachmentID,
-			Data:         a.InlineData,
-		}
-	}
 	// Body and attachment rows commit together: a body marked cached must never
 	// lack its attachments, since nothing would refetch it.
-	m.writeMu.Lock()
-	defer m.writeMu.Unlock()
-	return m.store.UpsertMessageBody(msg, atts)
+	return m.store.UpsertMessageBody(msg, storeAttachments(full.Attachments))
 }
+
+// allBacklog is the "no limit" value for backlog queries.
+const allBacklog = math.MaxInt32
