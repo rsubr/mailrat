@@ -31,6 +31,8 @@ func (s *Store) GetGlobalSettings() (GlobalSettings, error) {
 }
 
 func (s *Store) SetGlobalSettings(gs GlobalSettings) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

@@ -11,6 +11,8 @@ type Contact struct {
 }
 
 func (s *Store) UpsertContact(c Contact) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 		INSERT INTO contacts (id, account_id, name, email, resource_name, etag, phone)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -34,6 +36,8 @@ func (s *Store) GetContact(accountID, id string) (Contact, error) {
 }
 
 func (s *Store) DeleteContact(accountID, id string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM contacts WHERE id = ? AND account_id = ?`, id, accountID)
 	return err
 }

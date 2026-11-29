@@ -72,6 +72,8 @@ type Message struct {
 }
 
 func (s *Store) UpsertMessage(m Message) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(messageUpsertSQL, messageUpsertArgs(m)...)
 	return err
 }
@@ -79,6 +81,8 @@ func (s *Store) UpsertMessage(m Message) error {
 // UpsertMessageMeta stores a synced message, bumps its thread's last date and,
 // when labelIDs is non-nil, replaces its labels, all in one transaction.
 func (s *Store) UpsertMessageMeta(m Message, labelIDs []string, setLabels bool) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

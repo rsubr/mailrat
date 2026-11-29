@@ -26,7 +26,7 @@ func (m *Manager) ensureDefaultBackfillConfigs(accountID string, configs []stora
 	return configs, nil
 }
 
-func (m *Manager) runBackfillPlan(ctx context.Context, accountID string, plan labelQueryPlan, seen seenMessages) error {
+func (m *Manager) runBackfillPlan(ctx context.Context, accountID string, plan labelQueryPlan, seen *seenMessages) error {
 	if plan.query == "" {
 		return m.markBackfilled(plan.config)
 	}
@@ -60,5 +60,5 @@ func (m *Manager) fetchConfiguredBodies(ctx context.Context, accountID string, c
 		return nil
 	}
 	m.reporter.Printf("Fetching bodies/attachments for configured labels...\n")
-	return m.FetchBodiesForLabels(ctx, accountID, labelIDs, BodyFetchLimit)
+	return m.FetchBodiesForLabels(ctx, accountID, labelIDs, 0)
 }

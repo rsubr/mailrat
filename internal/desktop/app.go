@@ -44,6 +44,9 @@ type App struct {
 	// fillHeaders backfills reply headers; nil means fillReplyHeaders. Tests swap it.
 	fillHeaders func(storage.Message) storage.Message
 
+	// syncOne syncs one account; nil means syncAccount. Tests swap it.
+	syncOne func(storage.Account)
+
 	// Background attachment caching of synced mail, one run per account. It has
 	// its own cancel scope, separate from the thread-open prefetch above.
 	syncPrefetchMu     sync.Mutex
@@ -1015,8 +1018,16 @@ func (a *App) DrainPendingOps() {
 	}
 }
 
+// maxParallelAccounts caps how many accounts sync at once. Zero means no cap
+// (all accounts at once). Accounts have independent Gmail quotas, and store
+// writers queue on Store.wmu, so parallelism is limited only by this value.
+const maxParallelAccounts = 0
+
 // Sync runs an incremental sync. Pass accountID="unified" to sync all accounts.
-// Syncs are serialised, and so are the accounts within one sync (bounds peak memory).
+// Accounts within one sync run concurrently (up to maxParallelAccounts); a
+// failure in one account never cancels the others. Whole Sync calls are still
+// serialised by syncMu, so overlapping calls cannot sync the same account twice
+// and account reset/removal can wait for a run to finish.
 func (a *App) Sync(accountID string) error {
 	if a.accountMgr() == nil {
 		a.emitEvent("sync:complete", nil) // clear any "Syncing…" a client already shows
@@ -1026,25 +1037,47 @@ func (a *App) Sync(accountID string) error {
 	defer a.syncMu.Unlock()
 	// Flush local changes first so a sync cannot overwrite them with stale state.
 	a.DrainPendingOps()
-	accs, err := a.store.ListAccounts()
+	all, err := a.store.ListAccounts()
 	if err != nil {
 		a.emitEvent("sync:complete", nil)
 		return err
 	}
-	for _, acc := range accs {
-		if accountID != "" && accountID != "unified" && acc.ID != accountID {
-			continue
+	var accs []storage.Account
+	for _, acc := range all {
+		if accountID == "" || accountID == "unified" || acc.ID == accountID {
+			accs = append(accs, acc)
 		}
-		a.syncAccount(acc)
 	}
+	var wg sync.WaitGroup
+	var sem chan struct{}
+	if maxParallelAccounts > 0 {
+		sem = make(chan struct{}, maxParallelAccounts)
+	}
+	for _, acc := range accs {
+		wg.Go(func() {
+			if sem != nil {
+				sem <- struct{}{}
+				defer func() { <-sem }()
+			}
+			defer func() {
+				if r := recover(); r != nil {
+					a.addAPIError(fmt.Sprintf("sync %s: panic: %v", acc.Email, r))
+				}
+			}()
+			if a.syncOne != nil {
+				a.syncOne(acc)
+			} else {
+				a.syncAccount(acc)
+			}
+		})
+	}
+	wg.Wait()
 	a.emitEvent("sync:complete", nil)
 	a.emitEvent("inbox:updated", nil)
 	defer debug.FreeOSMemory()
 	for _, acc := range accs {
-		if accountID == "" || accountID == "unified" || acc.ID == accountID {
-			a.prefetchSyncedAttachments(acc.ID)
-			go a.syncContacts(acc.ID, acc.Email)
-		}
+		a.prefetchSyncedAttachments(acc.ID)
+		go a.syncContacts(acc.ID, acc.Email)
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ type SyncMeta struct {
 	Msg       Message
 	LabelIDs  []string
 	SetLabels bool
+	Atts      []Attachment // attachment rows for a full (body cached) message
 }
 
 // SyncLabelEdit adds and removes labels on a stored message.
@@ -31,6 +32,8 @@ type SyncBatch struct {
 // ApplySyncBatch writes a sync batch atomically: after a crash either every
 // change and the cursor are stored, or none.
 func (s *Store) ApplySyncBatch(accountID string, b SyncBatch) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -43,6 +46,11 @@ func (s *Store) ApplySyncBatch(accountID string, b SyncBatch) error {
 		}
 		if _, err := tx.Exec(threadUpsertSQL, m.Msg.ThreadID, m.Msg.AccountID, m.Msg.InternalDate); err != nil {
 			return err
+		}
+		if len(m.Atts) > 0 {
+			if err := upsertAttachmentsTx(tx, m.Msg.AccountID, m.Msg.ID, m.Atts); err != nil {
+				return err
+			}
 		}
 		if m.SetLabels {
 			if err := setMessageLabelsTx(tx, m.Msg.AccountID, m.Msg.ID, m.LabelIDs); err != nil {
@@ -102,6 +110,8 @@ func (s *Store) ApplySyncBatch(accountID string, b SyncBatch) error {
 // UpsertMessageBody stores a fetched body and its attachment records in one
 // transaction, so a cached body never lacks its attachments.
 func (s *Store) UpsertMessageBody(m Message, atts []Attachment) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err

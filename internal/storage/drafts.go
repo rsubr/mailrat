@@ -18,6 +18,8 @@ type Draft struct {
 var ErrDraftNotFound = errors.New("draft not found")
 
 func (s *Store) UpsertDraft(d Draft) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`
 		INSERT INTO drafts (id, account_id, content, updated_at)
 		VALUES (?, ?, ?, ?)
@@ -40,6 +42,8 @@ func (s *Store) GetDraft(accountID, draftID string) (Draft, error) {
 }
 
 func (s *Store) DeleteDraft(accountID, draftID string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`DELETE FROM drafts WHERE id = ? AND account_id = ?`, draftID, accountID)
 	return err
 }
@@ -59,6 +63,8 @@ func (s *Store) FindDraftByRemoteID(accountID, remoteID string) (Draft, error) {
 
 // SetDraftRemoteID records the Gmail draft ID a local draft was synced to.
 func (s *Store) SetDraftRemoteID(accountID, draftID, remoteID string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
 	_, err := s.db.Exec(`UPDATE drafts SET remote_id = ? WHERE id = ? AND account_id = ?`, remoteID, draftID, accountID)
 	return err
 }

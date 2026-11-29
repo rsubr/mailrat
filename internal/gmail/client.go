@@ -7,13 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"mime"
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
-	"time"
 	"unicode/utf8"
 
 	"golang.org/x/net/html/charset"
@@ -35,107 +32,106 @@ const (
 	headerReplyTo   = "Reply-To"
 	headerRefs      = "References"
 	headerInReplyTo = "In-Reply-To"
-
-	retryTooManyRequests = "429"
-	retryInternalError   = "500"
-	retryServiceUnavail  = "503"
-	retryRateLimited     = "rateLimitExceeded"
-	retryUserRateLimited = "userRateLimitExceeded"
 )
 
 // Client wraps the Gmail v1 API.
 type Client struct {
-	svc *gmailv1.Service
+	svc   *gmailv1.Service
+	http  *http.Client // used for batch requests; nil in bare test clients
+	batch string       // batch endpoint override (tests); empty means batchURL
+	pause pauseGate    // shared back-off: all workers wait together
+	lim   limiter      // client-wide request rate limiter
 }
 
 // NewClient creates a Gmail client from an authenticated HTTP client.
 func NewClient(ctx context.Context, httpClient *http.Client, accountID string) (*Client, error) {
-	svc, err := gmailv1.NewService(ctx, option.WithHTTPClient(httpClient))
+	c := &Client{lim: limiter{rate: requestsPerSecond, burst: requestBurst}}
+	hc := *httpClient
+	base := hc.Transport
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	hc.Transport = &throttledTransport{base: base, c: c}
+	svc, err := gmailv1.NewService(ctx, option.WithHTTPClient(&hc))
 	if err != nil {
 		return nil, fmt.Errorf("create gmail service: %w", err)
 	}
-	return &Client{svc: svc}, nil
+	c.svc, c.http = svc, &hc
+	return c, nil
 }
 
-// metaWorkers bounds concurrent per-message requests (Gmail allows ~50 get/s per user).
-const metaWorkers = 4
+const (
+	// metaWorkers bounds concurrent per-message requests; the limiter, not
+	// this, enforces Gmail's ~50 get/s per user budget.
+	metaWorkers = 12
+
+	// Field masks: request only what the parsers read.
+	metaFields    = "id,threadId,labelIds,snippet,internalDate,payload/headers"
+	fullFields    = "id,threadId,labelIds,snippet,internalDate,payload"
+	listFields    = "messages/id,nextPageToken"
+	historyFields = "historyId,nextPageToken,history(messagesAdded/message/id,messagesDeleted/message/id," +
+		"labelsAdded(message/id,labelIds),labelsRemoved(message/id,labelIds))"
+)
+
+var metaHeaderNames = []string{headerSubject, headerFrom, headerTo, headerCC, headerBCC, headerMessageID, headerReplyTo, headerRefs, headerInReplyTo}
 
 // ListMessageIDs returns the IDs of messages matching query, newest first.
 // limit caps the total returned; 0 means no cap.
 func (c *Client) ListMessageIDs(ctx context.Context, query string, limit int64) ([]string, error) {
 	var out []string
+	err := c.ListMessageIDsPages(ctx, query, limit, func(ids []string) error {
+		out = append(out, ids...)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ListMessageIDsPages is ListMessageIDs that hands each page of IDs (up to 500)
+// to fn as it arrives, so callers can fetch and store while listing continues.
+// An error from fn stops the listing and is returned.
+func (c *Client) ListMessageIDsPages(ctx context.Context, query string, limit int64, fn func(ids []string) error) error {
+	var total int64
 	pageToken := ""
 	for {
 		page := int64(500)
-		if limit > 0 && limit-int64(len(out)) < page {
-			page = limit - int64(len(out))
+		if limit > 0 && limit-total < page {
+			page = limit - total
 		}
-		call := c.svc.Users.Messages.List("me").Q(query).MaxResults(page)
+		call := c.svc.Users.Messages.List("me").Q(query).MaxResults(page).Fields(listFields)
 		if pageToken != "" {
 			call = call.PageToken(pageToken)
 		}
-		resp, err := withRetry(ctx, func() (*gmailv1.ListMessagesResponse, error) {
+		resp, err := withRetry(ctx, &c.pause, func() (*gmailv1.ListMessagesResponse, error) {
 			return call.Context(ctx).Do()
 		})
 		if err != nil {
-			return nil, fmt.Errorf("list messages: %w", err)
+			return fmt.Errorf("list messages: %w", err)
 		}
-		for _, m := range resp.Messages {
-			out = append(out, m.Id)
+		ids := make([]string, len(resp.Messages))
+		for i, m := range resp.Messages {
+			ids[i] = m.Id
 		}
-		if resp.NextPageToken == "" || (limit > 0 && int64(len(out)) >= limit) {
-			return out, nil
+		total += int64(len(ids))
+		if len(ids) > 0 {
+			if err := fn(ids); err != nil {
+				return err
+			}
+		}
+		if resp.NextPageToken == "" || (limit > 0 && total >= limit) {
+			return nil
 		}
 		pageToken = resp.NextPageToken
 	}
 }
 
-// GetMessageMetas fetches metadata for many messages concurrently. It returns
-// every message it could fetch plus the first error, so callers can keep
-// partial progress.
-func (c *Client) GetMessageMetas(ctx context.Context, ids []string) ([]MessageMeta, error) {
-	metas := make([]MessageMeta, len(ids))
-	ok := make([]bool, len(ids))
-	var firstErr error
-	var mu sync.Mutex
-	sem := make(chan struct{}, metaWorkers)
-	var wg sync.WaitGroup
-	for i, id := range ids {
-		sem <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer func() { <-sem; wg.Done() }()
-			meta, err := c.GetMessageMeta(ctx, id)
-			if IsNotFound(err) { // deleted since it was listed: skip it
-				return
-			}
-			if err != nil {
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = err
-				}
-				mu.Unlock()
-				return
-			}
-			metas[i], ok[i] = meta, true
-		}()
-	}
-	wg.Wait()
-	out := metas[:0]
-	for i := range metas {
-		if ok[i] {
-			out = append(out, metas[i])
-		}
-	}
-	return out, firstErr
-}
-
 // GetMessageMeta fetches headers + metadata for a single message.
 func (c *Client) GetMessageMeta(ctx context.Context, id string) (MessageMeta, error) {
-	msg, err := withRetry(ctx, func() (*gmailv1.Message, error) {
+	msg, err := withRetry(ctx, &c.pause, func() (*gmailv1.Message, error) {
 		return c.svc.Users.Messages.Get("me", id).
-			Format("metadata").
-			MetadataHeaders(headerSubject, headerFrom, headerTo, headerCC, headerBCC, headerMessageID, headerReplyTo, headerRefs, headerInReplyTo).
+			Format("metadata").MetadataHeaders(metaHeaderNames...).Fields(metaFields).
 			Context(ctx).Do()
 	})
 	if err != nil {
@@ -146,8 +142,8 @@ func (c *Client) GetMessageMeta(ctx context.Context, id string) (MessageMeta, er
 
 // GetMessage fetches the full message including body.
 func (c *Client) GetMessage(ctx context.Context, id string) (Message, error) {
-	msg, err := withRetry(ctx, func() (*gmailv1.Message, error) {
-		return c.svc.Users.Messages.Get("me", id).Format("full").Context(ctx).Do()
+	msg, err := withRetry(ctx, &c.pause, func() (*gmailv1.Message, error) {
+		return c.svc.Users.Messages.Get("me", id).Format("full").Fields(fullFields).Context(ctx).Do()
 	})
 	if err != nil {
 		return Message{}, fmt.Errorf("get full message %s: %w", id, err)
@@ -166,8 +162,8 @@ func (c *Client) GetMessage(ctx context.Context, id string) (Message, error) {
 
 // GetThread fetches a full thread.
 func (c *Client) GetThread(ctx context.Context, threadID string) (Thread, error) {
-	thread, err := withRetry(ctx, func() (*gmailv1.Thread, error) {
-		return c.svc.Users.Threads.Get("me", threadID).Context(ctx).Do()
+	thread, err := withRetry(ctx, &c.pause, func() (*gmailv1.Thread, error) {
+		return c.svc.Users.Threads.Get("me", threadID).Fields("id,messages(id,threadId,labelIds,snippet,internalDate,payload/headers)").Context(ctx).Do()
 	})
 	if err != nil {
 		return Thread{}, fmt.Errorf("get thread %s: %w", threadID, err)
@@ -182,8 +178,8 @@ func (c *Client) GetThread(ctx context.Context, threadID string) (Thread, error)
 
 // ListLabels returns all labels for the account.
 func (c *Client) ListLabels(ctx context.Context) ([]Label, error) {
-	resp, err := withRetry(ctx, func() (*gmailv1.ListLabelsResponse, error) {
-		return c.svc.Users.Labels.List("me").Context(ctx).Do()
+	resp, err := withRetry(ctx, &c.pause, func() (*gmailv1.ListLabelsResponse, error) {
+		return c.svc.Users.Labels.List("me").Fields("labels(id,name,type,color)").Context(ctx).Do()
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list labels: %w", err)
@@ -217,8 +213,8 @@ type SendAs struct {
 // ListSendAs returns the account's send-as aliases and their signatures.
 // Needs gmail.readonly (or modify/settings.basic), all already granted.
 func (c *Client) ListSendAs(ctx context.Context) ([]SendAs, error) {
-	resp, err := withRetry(ctx, func() (*gmailv1.ListSendAsResponse, error) {
-		return c.svc.Users.Settings.SendAs.List("me").Context(ctx).Do()
+	resp, err := withRetry(ctx, &c.pause, func() (*gmailv1.ListSendAsResponse, error) {
+		return c.svc.Users.Settings.SendAs.List("me").Fields("sendAs(sendAsEmail,displayName,signature,isPrimary,isDefault)").Context(ctx).Do()
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list send-as: %w", err)
@@ -242,7 +238,7 @@ func mapSendAs(in []*gmailv1.SendAs) []SendAs {
 
 // CreateLabel creates a user label and returns it.
 func (c *Client) CreateLabel(ctx context.Context, name string) (Label, error) {
-	l, err := withRetry(ctx, func() (*gmailv1.Label, error) {
+	l, err := withRetry(ctx, &c.pause, func() (*gmailv1.Label, error) {
 		return c.svc.Users.Labels.Create("me", &gmailv1.Label{
 			Name:                  name,
 			LabelListVisibility:   "labelShow",
@@ -257,7 +253,7 @@ func (c *Client) CreateLabel(ctx context.Context, name string) (Label, error) {
 
 // ModifyLabels adds and removes labels on a message.
 func (c *Client) ModifyLabels(ctx context.Context, msgID string, add, remove []string) error {
-	_, err := withRetry(ctx, func() (*gmailv1.Message, error) {
+	_, err := withRetry(ctx, &c.pause, func() (*gmailv1.Message, error) {
 		return c.svc.Users.Messages.Modify("me", msgID, &gmailv1.ModifyMessageRequest{
 			AddLabelIds:    add,
 			RemoveLabelIds: remove,
@@ -271,7 +267,7 @@ func (c *Client) ModifyLabels(ctx context.Context, msgID string, add, remove []s
 
 // ModifyThreadLabels adds and removes labels on every message of a thread in one call.
 func (c *Client) ModifyThreadLabels(ctx context.Context, threadID string, add, remove []string) error {
-	_, err := withRetry(ctx, func() (*gmailv1.Thread, error) {
+	_, err := withRetry(ctx, &c.pause, func() (*gmailv1.Thread, error) {
 		return c.svc.Users.Threads.Modify("me", threadID, &gmailv1.ModifyThreadRequest{
 			AddLabelIds:    add,
 			RemoveLabelIds: remove,
@@ -285,7 +281,7 @@ func (c *Client) ModifyThreadLabels(ctx context.Context, threadID string, add, r
 
 // TrashThread moves a whole thread to the Trash in one call.
 func (c *Client) TrashThread(ctx context.Context, threadID string) error {
-	_, err := withRetry(ctx, func() (*gmailv1.Thread, error) {
+	_, err := withRetry(ctx, &c.pause, func() (*gmailv1.Thread, error) {
 		return c.svc.Users.Threads.Trash("me", threadID).Context(ctx).Do()
 	})
 	if err != nil {
@@ -298,7 +294,7 @@ func (c *Client) TrashThread(ctx context.Context, threadID string) error {
 // threadID is optional; when non-empty it tells Gmail which thread to attach the message to.
 // Messages over mediaThreshold are sent through the media upload endpoint.
 func (c *Client) SendMessage(ctx context.Context, rawBase64, threadID string) (string, error) {
-	msg, err := withRetry(ctx, func() (*gmailv1.Message, error) {
+	msg, err := withRetry(ctx, &c.pause, func() (*gmailv1.Message, error) {
 		m := &gmailv1.Message{Raw: rawBase64, ThreadId: threadID}
 		call := c.svc.Users.Messages.Send("me", m).Context(ctx)
 		if r := mediaBody(m); r != nil {
@@ -314,7 +310,7 @@ func (c *Client) SendMessage(ctx context.Context, rawBase64, threadID string) (s
 
 // CreateDraft creates a draft and returns its ID.
 func (c *Client) CreateDraft(ctx context.Context, rawBase64 string) (string, error) {
-	draft, err := withRetry(ctx, func() (*gmailv1.Draft, error) {
+	draft, err := withRetry(ctx, &c.pause, func() (*gmailv1.Draft, error) {
 		d := &gmailv1.Draft{Message: &gmailv1.Message{Raw: rawBase64}}
 		call := c.svc.Users.Drafts.Create("me", d).Context(ctx)
 		if r := mediaBody(d.Message); r != nil {
@@ -333,8 +329,8 @@ func (c *Client) CreateDraft(ctx context.Context, rawBase64 string) (string, err
 func (c *Client) FindDraft(ctx context.Context, messageID string) (draftID, inReplyTo, references string, err error) {
 	page := ""
 	for draftID == "" {
-		resp, e := withRetry(ctx, func() (*gmailv1.ListDraftsResponse, error) {
-			return c.svc.Users.Drafts.List("me").PageToken(page).Context(ctx).Do()
+		resp, e := withRetry(ctx, &c.pause, func() (*gmailv1.ListDraftsResponse, error) {
+			return c.svc.Users.Drafts.List("me").PageToken(page).Fields("nextPageToken,drafts(id,message/id)").Context(ctx).Do()
 		})
 		if e != nil {
 			return "", "", "", fmt.Errorf("list drafts: %w", e)
@@ -347,9 +343,9 @@ func (c *Client) FindDraft(ctx context.Context, messageID string) (draftID, inRe
 	if draftID == "" {
 		return "", "", "", fmt.Errorf("no draft for message %s", messageID)
 	}
-	msg, err := withRetry(ctx, func() (*gmailv1.Message, error) {
+	msg, err := withRetry(ctx, &c.pause, func() (*gmailv1.Message, error) {
 		return c.svc.Users.Messages.Get("me", messageID).Format("metadata").
-			MetadataHeaders(headerInReplyTo, headerRefs).Context(ctx).Do()
+			MetadataHeaders(headerInReplyTo, headerRefs).Fields("payload/headers").Context(ctx).Do()
 	})
 	if err != nil {
 		return "", "", "", fmt.Errorf("get draft message %s: %w", messageID, err)
@@ -379,7 +375,7 @@ func headerValue(m *gmailv1.Message, name string) string {
 
 // UpdateDraft updates an existing draft.
 func (c *Client) UpdateDraft(ctx context.Context, draftID, rawBase64 string) error {
-	_, err := withRetry(ctx, func() (*gmailv1.Draft, error) {
+	_, err := withRetry(ctx, &c.pause, func() (*gmailv1.Draft, error) {
 		d := &gmailv1.Draft{Message: &gmailv1.Message{Raw: rawBase64}}
 		call := c.svc.Users.Drafts.Update("me", draftID, d).Context(ctx)
 		if r := mediaBody(d.Message); r != nil {
@@ -395,7 +391,7 @@ func (c *Client) UpdateDraft(ctx context.Context, draftID, rawBase64 string) err
 
 // DeleteDraft deletes a draft from Gmail.
 func (c *Client) DeleteDraft(ctx context.Context, draftID string) error {
-	_, err := withRetry(ctx, func() (struct{}, error) {
+	_, err := withRetry(ctx, &c.pause, func() (struct{}, error) {
 		err := c.svc.Users.Drafts.Delete("me", draftID).Context(ctx).Do()
 		return struct{}{}, err
 	})
@@ -418,11 +414,11 @@ func (c *Client) GetHistoryList(ctx context.Context, startHistoryID uint64) (*Hi
 	pageToken := ""
 
 	for {
-		call := c.svc.Users.History.List("me").StartHistoryId(startHistoryID)
+		call := c.svc.Users.History.List("me").StartHistoryId(startHistoryID).Fields(historyFields)
 		if pageToken != "" {
 			call = call.PageToken(pageToken)
 		}
-		page, err := withRetry(ctx, func() (*gmailv1.ListHistoryResponse, error) {
+		page, err := withRetry(ctx, &c.pause, func() (*gmailv1.ListHistoryResponse, error) {
 			return call.Context(ctx).Do()
 		})
 		if err != nil {
@@ -485,8 +481,8 @@ func (c *Client) GetHistoryList(ctx context.Context, startHistoryID uint64) (*Hi
 
 // GetProfile returns the current historyId from the Gmail profile.
 func (c *Client) GetProfile(ctx context.Context) (uint64, error) {
-	profile, err := withRetry(ctx, func() (*gmailv1.Profile, error) {
-		return c.svc.Users.GetProfile("me").Context(ctx).Do()
+	profile, err := withRetry(ctx, &c.pause, func() (*gmailv1.Profile, error) {
+		return c.svc.Users.GetProfile("me").Fields("historyId").Context(ctx).Do()
 	})
 	if err != nil {
 		return 0, fmt.Errorf("get profile: %w", err)
@@ -719,7 +715,7 @@ func collectAttachments(part *gmailv1.MessagePart, out *[]Attachment) {
 // GetAttachmentData fetches the binary content of an attachment from Gmail.
 // Returns the raw decoded bytes.
 func (c *Client) GetAttachmentData(ctx context.Context, messageID, attachmentID string) ([]byte, error) {
-	att, err := withRetry(ctx, func() (*gmailv1.MessagePartBody, error) {
+	att, err := withRetry(ctx, &c.pause, func() (*gmailv1.MessagePartBody, error) {
 		return c.svc.Users.Messages.Attachments.Get("me", messageID, attachmentID).Context(ctx).Do()
 	})
 	if err != nil {
@@ -751,39 +747,4 @@ func IsPermanent(err error) bool {
 		return false
 	}
 	return ge.Code >= 400 && ge.Code < 500 && ge.Code != http.StatusTooManyRequests && ge.Code != http.StatusRequestTimeout
-}
-
-// withRetry calls fn with exponential backoff on 429/500 errors.
-func withRetry[T any](ctx context.Context, fn func() (T, error)) (T, error) {
-	var zero T
-	const maxAttempts = 5
-	for attempt := range maxAttempts {
-		result, err := fn()
-		if err == nil {
-			return result, nil
-		}
-		if !isRetryable(err) {
-			return zero, err
-		}
-		wait := time.Duration(math.Pow(2, float64(attempt))) * time.Second
-		select {
-		case <-ctx.Done():
-			return zero, ctx.Err()
-		case <-time.After(wait):
-		}
-	}
-	var result T
-	return result, fmt.Errorf("max retries exceeded")
-}
-
-func isRetryable(err error) bool {
-	if err == nil {
-		return false
-	}
-	s := err.Error()
-	return strings.Contains(s, retryTooManyRequests) ||
-		strings.Contains(s, retryInternalError) ||
-		strings.Contains(s, retryServiceUnavail) ||
-		strings.Contains(s, retryRateLimited) ||
-		strings.Contains(s, retryUserRateLimited)
 }
