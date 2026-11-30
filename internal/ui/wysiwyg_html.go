@@ -132,9 +132,6 @@ func (p *wyParser) push() {
 	}
 	if p.sig {
 		p.cur.Sig, p.sig = true, false
-		if p.cur.text() == strings.TrimSpace(sigMarker) { // the separator keeps its trailing space
-			p.cur.Runs = []wyRun{{Text: sigMarker}}
-		}
 	}
 	p.doc.Paras = append(p.doc.Paras, *p.cur)
 	p.cur = nil
@@ -398,9 +395,6 @@ func runHTML(r wyRun, text string) string {
 
 // paraInner renders the runs of p; spaces that HTML would collapse become &nbsp;.
 func paraInner(p wyParagraph) string {
-	if p.text() == sigMarker { // keep the separator's trailing space, as Gmail does
-		return sigMarker
-	}
 	total := p.length()
 	if total == 0 {
 		return "<br>"
@@ -441,15 +435,26 @@ func (d wyDoc) toHTML() string {
 	return mail.SanitizeHTML(sigHTML(d.Paras[:f]) + quoteOpen + attr + parasHTML(q) + "</div>")
 }
 
-// sigHTML renders paras, wrapping the signature (from its "-- " line) in gmail_signature.
+// sigHTML renders paras, wrapping the signature (from its first paragraph) in gmail_signature.
 func sigHTML(paras []wyParagraph) string {
 	for i, p := range paras {
 		if p.Sig {
-			return parasHTML(paras[:i]) + `<div class="gmail_signature">` + parasHTML(paras[i:]) + "</div>"
+			gap := ""
+			if i > 0 && (paras[i-1].Kind != wyPara || paras[i-1].length() > 0) {
+				gap = "<div><br></div>" // Gmail's blank line between body and signature
+			}
+			return parasHTML(paras[:i]) + gap + `<div class="gmail_signature">` + parasHTML(paras[i:]) + "</div>"
 		}
 	}
 	return parasHTML(paras)
 }
+
+// Styles Gmail's own compose emits, so lists and quotes space like a Gmail-composed mail.
+const (
+	gmailListStyle  = "margin-top:0;margin-bottom:0"
+	gmailItemStyle  = "margin-left:15px"
+	gmailQuoteStyle = "margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex"
+)
 
 // parasHTML renders consecutive paragraphs, grouping lists and quotes.
 func parasHTML(paras []wyParagraph) string {
@@ -464,20 +469,20 @@ func parasHTML(paras []wyParagraph) string {
 		switch k {
 		case wyBullet, wyNumber:
 			tag := map[wyKind]string{wyBullet: "ul", wyNumber: "ol"}[k]
-			b.WriteString("<" + tag + ">")
+			b.WriteString("<" + tag + ` style="` + gmailListStyle + `">`)
 			for _, p := range d.Paras[i:j] {
-				b.WriteString("<li>" + paraInner(p) + "</li>")
+				b.WriteString(`<li style="` + gmailItemStyle + `">` + paraInner(p) + "</li>")
 			}
 			b.WriteString("</" + tag + ">")
 		case wyQuote:
-			b.WriteString("<blockquote>")
+			b.WriteString(`<blockquote style="` + gmailQuoteStyle + `">`)
 			for _, p := range d.Paras[i:j] {
-				b.WriteString("<p>" + paraInner(p) + "</p>")
+				b.WriteString("<div>" + paraInner(p) + "</div>")
 			}
 			b.WriteString("</blockquote>")
 		default:
 			for _, p := range d.Paras[i:j] {
-				b.WriteString("<p>" + paraInner(p) + "</p>")
+				b.WriteString("<div>" + paraInner(p) + "</div>")
 			}
 		}
 		i = j

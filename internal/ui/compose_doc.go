@@ -5,19 +5,16 @@ import (
 	"strings"
 )
 
-// sigMarker is the Gmail-style separator line that starts a signature block.
-const sigMarker = "-- "
-
 // quoteOpen starts every reply/forward quote block built by quoteHTML/forwardHTML;
 // compose uses it to tell a fresh reply/forward seed from a reopened draft body.
 const quoteOpen = `<div class="gmail_quote">`
 
-// sigBlock is the signature as inserted into the editor: "-- " line, then sig.
+// sigBlock is the signature as inserted into the editor (no "-- " separator, no gap).
 func sigBlock(sig string) string {
 	if strings.TrimSpace(sig) == "" {
 		return ""
 	}
-	return `<div class="gmail_signature"><p>` + sigMarker + `</p>` + sig + `</div>`
+	return `<div class="gmail_signature">` + sig + `</div>`
 }
 
 // composeHTML builds the initial compose document: an empty line for the user's
@@ -26,15 +23,13 @@ func composeHTML(sig, quote string) string {
 	return "<p></p>" + sigBlock(sig) + quote
 }
 
-// sigParas is the paragraph run sigBlock(sig) becomes inside the editor.
+// sigParas is the paragraph run sigBlock(sig) becomes inside the editor: one
+// blank line (as Gmail leaves) followed by the signature itself.
 func sigParas(sig string) []wyParagraph {
 	if sigBlock(sig) == "" {
 		return nil
 	}
-	paras := parseHTML(sigBlock(sig)).Paras
-	// The HTML parser trims trailing blanks; the "-- " separator must keep its space.
-	paras[0].Runs = []wyRun{{Text: sigMarker}}
-	return paras
+	return append([]wyParagraph{{Kind: wyPara}}, parseHTML(sigBlock(sig)).Paras...)
 }
 
 // swapSignature replaces the signature block oldSig with newSig. tail is the

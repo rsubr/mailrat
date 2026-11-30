@@ -202,6 +202,10 @@ func (u *UI) editDraft() {
 	if !ok || !u.isDraftThread() {
 		return
 	}
+	if w := u.draftWindow(m); w != nil {
+		w.RequestFocus()
+		return
+	}
 	var d desktop.OutboundMsg
 	var err error
 	u.bg(func() { d, err = u.be.OpenDraft(m.AccountID, m.ID) }, func() {
@@ -209,8 +213,30 @@ func (u *UI) editDraft() {
 			u.showError(err)
 			return
 		}
-		u.compose(d)
+		if u.draftOf == nil {
+			u.draftOf = map[string]string{}
+		}
+		u.draftOf[m.AccountID+"/"+m.ID] = draftKey(d)
+		u.compose(d) // refuses a draft that is already open
 	})
+}
+
+// draftSent drops the Edit draft bar at once when the open conversation is the
+// draft that was just sent; the next sync brings in the sent message.
+func (u *UI) draftSent(key string) {
+	m, ok := u.lastMessage()
+	if key == "" || !ok || u.draftOf[m.AccountID+"/"+m.ID] != key {
+		return
+	}
+	u.selected.LabelIDs = slices.DeleteFunc(slices.Clone(u.selected.LabelIDs), func(l string) bool { return l == "DRAFT" })
+	u.refreshReader()
+}
+
+func draftKey(d desktop.OutboundMsg) string { return d.AccountID + "/" + d.DraftID }
+
+// draftWindow returns the compose window editing draft message m, if any.
+func (u *UI) draftWindow(m desktop.MessageItem) fyne.Window {
+	return u.draftWins[u.draftOf[m.AccountID+"/"+m.ID]]
 }
 
 // replyBar is Gmail's Reply / Reply all / Forward row under the conversation.
@@ -221,6 +247,13 @@ func (u *UI) replyBar() fyne.CanvasObject {
 		return b
 	}
 	if u.isDraftThread() {
+		if m, ok := u.lastMessage(); ok {
+			if w := u.draftWindow(m); w != nil {
+				return container.New(layout.NewCustomPaddedLayout(12, 16, 52, 8),
+					container.NewHBox(widget.NewLabel("You're already editing this draft"),
+						btn("Switch to window", "compose", w.RequestFocus)))
+			}
+		}
 		return container.New(layout.NewCustomPaddedLayout(12, 16, 52, 8),
 			container.NewHBox(btn("Edit draft", "compose", u.editDraft)))
 	}

@@ -12,8 +12,8 @@ func TestComposeHTMLOrder(t *testing.T) {
 	m := desktop.MessageItem{FromAddr: "Ann <ann@x.com>", Body: "<p>original</p>", Date: 1700000000000}
 	d, _ := swapSignature(parseHTML(composeHTML("", quoteHTML(m))), "", "<p>SIGTEXT</p>", quoteParas(quoteHTML(m)))
 	got := d.plainText()
-	user, sig, quote := strings.Index(got, "-- "), strings.Index(got, "SIGTEXT"), strings.Index(got, "original")
-	if !strings.HasPrefix(got, "\n") || user < 0 || !(user < sig && sig < quote) {
+	sig, quote := strings.Index(got, "SIGTEXT"), strings.Index(got, "original")
+	if !strings.HasPrefix(got, "\n") || strings.Contains(got, "-- ") || !(0 < sig && sig < quote) {
 		t.Fatalf("order wrong: %q", got)
 	}
 	if !strings.Contains(got, "wrote:") || !strings.Contains(got, "Ann <ann@x.com>") {
@@ -58,11 +58,11 @@ func TestSwapSignature(t *testing.T) {
 	if !ok {
 		t.Fatal("insert failed")
 	}
-	if got := d.plainText(); !strings.Contains(got, "-- \nA\n") || strings.Index(got, "A") > strings.Index(got, "q") {
+	if got := d.plainText(); !strings.Contains(got, "\nA\n") || strings.Index(got, "A") > strings.Index(got, "q") {
 		t.Fatalf("insert: %q", got)
 	}
 	d, ok = swapSignature(d, "<p>A</p>", "<p>B</p>", tail)
-	if got := d.plainText(); !ok || strings.Contains(got, "A") || !strings.Contains(got, "B") || strings.Count(got, "-- ") != 1 {
+	if got := d.plainText(); !ok || strings.Contains(got, "A") || !strings.Contains(got, "B") || strings.Count(got, "B") != 1 {
 		t.Fatalf("swap: %q", got)
 	}
 	d, ok = swapSignature(d, "<p>B</p>", "", tail)
@@ -121,11 +121,11 @@ func TestComposeReplyInsertsSignatureAboveQuote(t *testing.T) {
 	u.compose(replyDraft(desktop.MessageItem{AccountID: "a1", FromAddr: "Ann <ann@x.com>", Subject: "Hi", Body: "<p>original</p>"}, false))
 	ed := composeEditor(t, u)
 	got := ed.PlainText()
-	if !strings.HasPrefix(got, "\n-- \nBest, Me\n") || strings.Index(got, "Best") > strings.Index(got, "original") {
+	if !strings.HasPrefix(got, "\n\nBest, Me\n") || strings.Index(got, "Best") > strings.Index(got, "original") {
 		t.Fatalf("document: %q", got)
 	}
-	if !strings.Contains(ed.HTML(), "<p>-- </p>") {
-		t.Fatalf("separator lost in HTML: %q", ed.HTML())
+	if strings.Contains(ed.HTML(), "-- ") {
+		t.Fatalf("separator in HTML: %q", ed.HTML())
 	}
 	if ed.ed.caret != (wyPos{}) {
 		t.Fatalf("caret not at top: %+v", ed.ed.caret)
