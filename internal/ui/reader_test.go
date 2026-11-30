@@ -631,3 +631,63 @@ func TestReaderEditDraftIgnoredForNormalThread(t *testing.T) {
 		t.Fatalf("opened draft of a non-draft thread: %v", fb.opened)
 	}
 }
+
+func TestReaderEditDraftNoDuplicateWindow(t *testing.T) {
+	u, fb := readerOpen(t)
+	fb.draftMsg = desktop.OutboundMsg{AccountID: "a1", DraftID: "d9", To: "carol@x.com", Body: "<p>wip</p>"}
+	u.selected.LabelIDs = []string{"DRAFT"}
+	u.refreshReader()
+	test.Tap(readerButton(u.reader, "Edit draft"))
+	got := readerTexts(u.reader)
+	if slices.Contains(got, "Edit draft") || !slices.Contains(got, "You're already editing this draft") || !slices.Contains(got, "Switch to window") {
+		t.Fatalf("editing bar: %v", got)
+	}
+	u.editDraft() // even a direct call must not open a second window
+	u.compose(fb.draftMsg)
+	if n := len(readerComposes(u)); n != 1 {
+		t.Fatalf("%d compose windows for one draft", n)
+	}
+	test.Tap(readerButton(u.reader, "Switch to window"))
+	readerCompose(t, u).Close()
+	if got := readerTexts(u.reader); !slices.Contains(got, "Edit draft") {
+		t.Fatalf("bar after closing: %v", got)
+	}
+}
+
+func TestReaderOpenThreadRefreshesAfterDraftSent(t *testing.T) {
+	u, _ := readerOpen(t)
+	u.selected.LabelIDs = []string{"DRAFT"}
+	u.refreshReader()
+	if !slices.Contains(readerTexts(u.reader), "Edit draft") {
+		t.Fatal("no Edit draft")
+	}
+	u.reloadThreads() // the fake list's thread carries no DRAFT label: the draft is gone
+	if got := readerTexts(u.reader); slices.Contains(got, "Edit draft") || !slices.Contains(got, "Reply") {
+		t.Fatalf("stale draft bar: %v", got)
+	}
+}
+
+func TestReaderSendDraftDropsEditBarAtOnce(t *testing.T) {
+	u, fb := readerOpen(t)
+	fb.draftMsg = desktop.OutboundMsg{AccountID: "a1", DraftID: "d9", To: "carol@x.com", Subject: "S", Body: "<p>wip</p>"}
+	u.selected.LabelIDs = []string{"DRAFT"}
+	u.refreshReader()
+	test.Tap(readerButton(u.reader, "Edit draft"))
+	w := readerCompose(t, u)
+	compflowButton(t, w.Content(), "Send").OnTapped()
+	got := readerTexts(u.reader)
+	if slices.Contains(got, "Edit draft") || slices.Contains(got, "You're already editing this draft") || !slices.Contains(got, "Reply") {
+		t.Fatalf("reader after send: %v", got)
+	}
+}
+
+func TestReaderDraftsViewClearsPaneWhenDraftLeavesList(t *testing.T) {
+	u, _ := readerOpen(t)
+	u.activeLabel = "DRAFT"
+	u.selected.LabelIDs = []string{"INBOX"} // label already dropped by draftSent; list no longer has the thread
+	u.threads = nil
+	u.syncOpenThread()
+	if u.selected != nil {
+		t.Fatal("pane still open for a thread that left the Drafts list")
+	}
+}

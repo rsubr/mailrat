@@ -17,13 +17,13 @@ func edWith(html string) *wyEditor {
 
 func TestWyHTMLRoundTrip(t *testing.T) {
 	cases := []string{
-		`<p>hello <b>bold</b> <i>it</i> <u>un</u> <s>st</s></p>`,
-		`<p><span style="color: #ff0000; font-size: 18px">big red</span></p>`,
-		`<p>see <a href="https://example.com/a?b=1&amp;c=2">link</a></p>`,
-		`<ul><li>one</li><li>two</li></ul><ol><li>a</li></ol>`,
-		`<blockquote><p>quoted</p><p>more</p></blockquote><p>after</p>`,
-		`<p>a &lt;tag&gt; &amp; more</p><p><br></p><p>x</p>`,
-		`<p>&nbsp;lead and &nbsp;double&nbsp;</p>`,
+		`<div>hello <b>bold</b> <i>it</i> <u>un</u> <s>st</s></div>`,
+		`<div><span style="color: #ff0000; font-size: 18px">big red</span></div>`,
+		`<div>see <a href="https://example.com/a?b=1&amp;c=2">link</a></div>`,
+		`<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">one</li><li style="margin-left: 15px">two</li></ul><ol style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">a</li></ol>`,
+		`<blockquote style="margin: 0 0 0 0.8ex; border-left: 1px solid #ccc; padding-left: 1ex"><div>quoted</div><div>more</div></blockquote><div>after</div>`,
+		`<div>a &lt;tag&gt; &amp; more</div><div><br></div><div>x</div>`,
+		`<div>&nbsp;lead and &nbsp;double&nbsp;</div>`,
 	}
 	for _, in := range cases {
 		out := strings.ReplaceAll(strings.ReplaceAll(parseHTML(in).toHTML(), "<br/>", "<br>"), "\u00a0", "&nbsp;")
@@ -52,7 +52,7 @@ func TestWyParseAllowlist(t *testing.T) {
 }
 
 func TestWyParseCleanup(t *testing.T) {
-	if got := parseHTML("<p>a</p>\n  <p>b </p>\n").plainText(); got != "a\nb" {
+	if got := parseHTML("<div>a</div>\n  <div>b </div>\n").plainText(); got != "a\nb" {
 		t.Errorf("got %q", got)
 	}
 	if got := parseHTML("").plainText(); got != "" || len(parseHTML("").Paras) != 1 {
@@ -111,13 +111,13 @@ func TestWyTypingEnterBackspace(t *testing.T) {
 }
 
 func TestWyFormatSelection(t *testing.T) {
-	e := edWith(`<p>one two three</p>`)
+	e := edWith(`<div>one two three</div>`)
 	e.moveTo(wyPos{0, 4}, false)
 	e.moveTo(wyPos{0, 7}, true)
 	e.toggleBold()
 	e.setColor("#f00")
 	e.setSize(20)
-	if got := e.doc.toHTML(); got != `<p>one <b><span style="color: #ff0000; font-size: 20px">two</span></b> three</p>` {
+	if got := e.doc.toHTML(); got != `<div>one <b><span style="color: #ff0000; font-size: 20px">two</span></b> three</div>` {
 		t.Fatalf("got %s", got)
 	}
 	if !e.styleAtCaret().Bold {
@@ -128,16 +128,16 @@ func TestWyFormatSelection(t *testing.T) {
 		t.Error("second toggle should remove bold")
 	}
 	e.clearFormatting()
-	if got := e.doc.toHTML(); got != `<p>one two three</p>` {
+	if got := e.doc.toHTML(); got != `<div>one two three</div>` {
 		t.Fatalf("clear got %s", got)
 	}
 }
 
 func TestWyFormatAcrossParagraphsAndCaret(t *testing.T) {
-	e := edWith(`<p>ab</p><p>cd</p>`)
+	e := edWith(`<div>ab</div><div>cd</div>`)
 	e.selectAll()
 	e.toggleItalic()
-	if got := e.doc.toHTML(); got != `<p><i>ab</i></p><p><i>cd</i></p>` {
+	if got := e.doc.toHTML(); got != `<div><i>ab</i></div><div><i>cd</i></div>` {
 		t.Fatalf("got %s", got)
 	}
 	e = newWyEditor()
@@ -145,19 +145,19 @@ func TestWyFormatAcrossParagraphsAndCaret(t *testing.T) {
 	e.insertText("x")
 	e.toggleBold()
 	e.insertText("y")
-	if got := e.doc.toHTML(); got != `<p><b>x</b>y</p>` {
+	if got := e.doc.toHTML(); got != `<div><b>x</b>y</div>` {
 		t.Fatalf("got %s", got)
 	}
 }
 
 func TestWyLinks(t *testing.T) {
-	e := edWith(`<p>go here now</p>`)
+	e := edWith(`<div>go here now</div>`)
 	e.moveTo(wyPos{0, 3}, false)
 	e.moveTo(wyPos{0, 7}, true)
 	if !e.setLink("example.com") {
 		t.Fatal("link rejected")
 	}
-	if got := e.doc.toHTML(); got != `<p>go <a href="https://example.com">here</a> now</p>` {
+	if got := e.doc.toHTML(); got != `<div>go <a href="https://example.com">here</a> now</div>` {
 		t.Fatalf("got %s", got)
 	}
 	e.moveTo(wyPos{0, 5}, false)
@@ -169,7 +169,7 @@ func TestWyLinks(t *testing.T) {
 		t.Fatalf("edit got %s", got)
 	}
 	e.setLink("") // remove
-	if got := e.doc.toHTML(); got != `<p>go here now</p>` {
+	if got := e.doc.toHTML(); got != `<div>go here now</div>` {
 		t.Fatalf("remove got %s", got)
 	}
 	if e.setLink("javascript:x") {
@@ -177,17 +177,17 @@ func TestWyLinks(t *testing.T) {
 	}
 	e = newWyEditor() // nothing selected, no link: insert the URL as text
 	e.setLink("https://x.org")
-	if got := e.doc.toHTML(); got != `<p><a href="https://x.org">https://x.org</a></p>` {
+	if got := e.doc.toHTML(); got != `<div><a href="https://x.org">https://x.org</a></div>` {
 		t.Fatalf("insert got %s", got)
 	}
 }
 
 func TestWyLists(t *testing.T) {
-	e := edWith(`<p>a</p><p>b</p><p>c</p>`)
+	e := edWith(`<div>a</div><div>b</div><div>c</div>`)
 	e.moveTo(wyPos{0, 0}, false)
 	e.moveTo(wyPos{1, 1}, true)
 	e.toggleKind(wyBullet)
-	if got := e.doc.toHTML(); got != `<ul><li>a</li><li>b</li></ul><p>c</p>` {
+	if got := e.doc.toHTML(); got != `<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">a</li><li style="margin-left: 15px">b</li></ul><div>c</div>` {
 		t.Fatalf("got %s", got)
 	}
 	e.toggleKind(wyNumber)
@@ -205,26 +205,26 @@ func TestWyLists(t *testing.T) {
 	e.insertText("y")
 	e.enter()
 	e.enter()
-	if got := e.doc.toHTML(); got != `<ul><li>x</li><li>y</li></ul><p><br/></p>` {
+	if got := e.doc.toHTML(); got != `<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">x</li><li style="margin-left: 15px">y</li></ul><div><br/></div>` {
 		t.Fatalf("got %s", got)
 	}
 	// Backspace at the start of an item drops the bullet first
 	e = edWith(`<ul><li>x</li><li>y</li></ul>`)
 	e.moveTo(wyPos{1, 0}, false)
 	e.backspace(false)
-	if got := e.doc.toHTML(); got != `<ul><li>x</li></ul><p>y</p>` {
+	if got := e.doc.toHTML(); got != `<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">x</li></ul><div>y</div>` {
 		t.Fatalf("got %s", got)
 	}
 }
 
 func TestWyQuote(t *testing.T) {
-	e := edWith(`<p>reply</p><blockquote><p>old</p></blockquote>`)
+	e := edWith(`<div>reply</div><blockquote><div>old</div></blockquote>`)
 	if e.doc.Paras[1].Kind != wyQuote || e.doc.plainText() != "reply\n> old" {
 		t.Fatalf("got %q", e.doc.plainText())
 	}
 	e.moveTo(wyPos{0, 0}, false)
 	e.toggleKind(wyQuote)
-	if got := e.doc.toHTML(); got != `<blockquote><p>reply</p><p>old</p></blockquote>` {
+	if got := e.doc.toHTML(); got != `<blockquote style="margin: 0 0 0 0.8ex; border-left: 1px solid #ccc; padding-left: 1ex"><div>reply</div><div>old</div></blockquote>` {
 		t.Fatalf("got %s", got)
 	}
 }
@@ -267,7 +267,7 @@ func TestWyUndoRedo(t *testing.T) {
 }
 
 func TestWySelectionDeleteCut(t *testing.T) {
-	e := edWith(`<p>one</p><p>two</p><p>three</p>`)
+	e := edWith(`<div>one</div><div>two</div><div>three</div>`)
 	e.moveTo(wyPos{0, 2}, false)
 	e.moveTo(wyPos{2, 2}, true)
 	if got := e.selectedText(); got != "e\ntwo\nth" {
@@ -284,7 +284,7 @@ func TestWySelectionDeleteCut(t *testing.T) {
 }
 
 func TestWyWordMotion(t *testing.T) {
-	e := edWith(`<p>foo bar baz</p>`)
+	e := edWith(`<div>foo bar baz</div>`)
 	if p := e.right(wyPos{0, 0}, true); p.Off != 4 {
 		t.Errorf("right word = %d", p.Off)
 	}
@@ -306,7 +306,7 @@ func TestWysiwygWidget(t *testing.T) {
 	bar := NewWysiwygToolbar(w)
 	win.SetContent(container.NewBorder(bar, nil, nil, nil, w))
 	w.Resize(fyne.NewSize(400, 200))
-	w.SetHTML(`<p>hello <b>world</b></p><ul><li>item</li></ul>`)
+	w.SetHTML(`<div>hello <b>world</b></div><ul><li>item</li></ul>`)
 	if w.PlainText() != "hello world\n- item" || w.IsEmpty() {
 		t.Fatalf("plain %q", w.PlainText())
 	}
@@ -332,10 +332,10 @@ func TestWysiwygWidget(t *testing.T) {
 
 func TestWyBackspaceFirstParagraph(t *testing.T) {
 	cases := []struct{ name, in, want string }{
-		{"bullet", `<ul><li>x</li></ul>`, `<p>x</p>`},
-		{"number", `<ol><li>x</li></ol>`, `<p>x</p>`},
-		{"quote", `<blockquote><p>x</p></blockquote>`, `<p>x</p>`},
-		{"plain", `<p>x</p>`, `<p>x</p>`},
+		{"bullet", `<ul><li>x</li></ul>`, `<div>x</div>`},
+		{"number", `<ol><li>x</li></ol>`, `<div>x</div>`},
+		{"quote", `<blockquote><div>x</div></blockquote>`, `<div>x</div>`},
+		{"plain", `<div>x</div>`, `<div>x</div>`},
 	}
 	for _, c := range cases {
 		e := edWith(c.in)
@@ -350,7 +350,7 @@ func TestWyBackspaceFirstParagraph(t *testing.T) {
 	e.moveTo(wyPos{0, 0}, false)
 	e.moveTo(wyPos{0, 1}, true)
 	e.backspace(false)
-	if got := e.doc.toHTML(); got != `<ul><li>y</li></ul>` {
+	if got := e.doc.toHTML(); got != `<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">y</li></ul>` {
 		t.Errorf("selection: got %s", got)
 	}
 }

@@ -31,8 +31,23 @@ func (u *UI) compose(draft desktop.OutboundMsg) {
 		u.showError(errNoAccounts)
 		return
 	}
+	key := ""
+	if draft.DraftID != "" { // one window per saved draft
+		key = draftKey(draft)
+		if ex := u.draftWins[key]; ex != nil {
+			ex.RequestFocus()
+			return
+		}
+	}
 	w := u.app.NewWindow("New Message")
 	w.Resize(fyne.NewSize(760, 600))
+	if key != "" {
+		if u.draftWins == nil {
+			u.draftWins = map[string]fyne.Window{}
+		}
+		u.draftWins[key] = w
+		u.refreshReader() // swap Edit draft for the already-editing notice
+	}
 
 	accountID := draft.AccountID
 	if accountID == "" {
@@ -189,7 +204,13 @@ func (u *UI) compose(draft desktop.OutboundMsg) {
 			saveDraft(msg) // closing must not lose edits made since the last tick
 		}
 	}
-	w.SetOnClosed(func() { finish(false) })
+	w.SetOnClosed(func() {
+		finish(false)
+		if key != "" && u.draftWins[key] == w {
+			delete(u.draftWins, key)
+			u.refreshReader()
+		}
+	})
 	discard := widget.NewButton("Discard", func() {
 		dialog.ShowConfirm("Discard draft?", "This draft will be deleted.", func(ok bool) {
 			if ok {
@@ -225,6 +246,8 @@ func (u *UI) compose(draft desktop.OutboundMsg) {
 				w.Close()
 			}
 			u.app.SendNotification(fyne.NewNotification("mailrat", "Message sent"))
+			u.draftSent(key)
+			u.bgOrdered(func() {}, u.syncNow) // after the draft delete is queued: pull the sent message in
 		})
 	}
 	// ⌘Enter sends, as in Gmail.

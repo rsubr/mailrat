@@ -109,7 +109,7 @@ func wysHasNot(t *testing.T, w *Wysiwyg, bad ...string) {
 func TestWyUIInlineToolbarButtons(t *testing.T) {
 	w, bar, win := wysSetup(t)
 	for _, c := range []struct{ btn, tag string }{{"B", "b"}, {"I", "i"}, {"U", "u"}, {"S", "s"}} {
-		w.SetHTML("<p>word</p>")
+		w.SetHTML("<div>word</div>")
 		wysSelectAll(w)
 		b := wysButton(t, bar, c.btn)
 		wysTap(b)
@@ -135,7 +135,7 @@ func TestWyUIBoldAtCaretAppliesToNextTyping(t *testing.T) {
 	test.Type(w, "bold")
 	wysTap(wysButton(t, bar, "B"))
 	test.Type(w, " c")
-	wysHas(t, w, "<p>a <b>bold</b> c</p>")
+	wysHas(t, w, "<div>a <b>bold</b> c</div>")
 }
 
 func TestWyUIShortcuts(t *testing.T) {
@@ -145,7 +145,7 @@ func TestWyUIShortcuts(t *testing.T) {
 		btn string
 		tag string
 	}{{fyne.KeyB, "B", "b"}, {fyne.KeyI, "I", "i"}, {fyne.KeyU, "U", "u"}} {
-		w.SetHTML("<p>word</p>")
+		w.SetHTML("<div>word</div>")
 		wysSelectAll(w)
 		wysCtrl(w, c.key)
 		wysHas(t, w, "<"+c.tag+">word</"+c.tag+">")
@@ -156,7 +156,7 @@ func TestWyUIShortcuts(t *testing.T) {
 		wysHasNot(t, w, "<"+c.tag+">")
 	}
 	// Super (Cmd) works, Alt and Shift alone are ignored.
-	w.SetHTML("<p>word</p>")
+	w.SetHTML("<div>word</div>")
 	wysSelectAll(w)
 	w.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyB, Modifier: fyne.KeyModifierAlt})
 	w.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyB, Modifier: fyne.KeyModifierShift})
@@ -167,7 +167,7 @@ func TestWyUIShortcuts(t *testing.T) {
 
 func TestWyUIKeyboardSelectionThenFormat(t *testing.T) {
 	w, _, _ := wysSetup(t)
-	w.SetHTML("<p>one two</p>")
+	w.SetHTML("<div>one two</div>")
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyHome})
 	w.KeyDown(&fyne.KeyEvent{Name: desktop.KeyShiftLeft})
 	for range 3 {
@@ -175,7 +175,7 @@ func TestWyUIKeyboardSelectionThenFormat(t *testing.T) {
 	}
 	w.KeyUp(&fyne.KeyEvent{Name: desktop.KeyShiftLeft})
 	wysCtrl(w, fyne.KeyB)
-	wysHas(t, w, "<p><b>one</b> two</p>")
+	wysHas(t, w, "<div><b>one</b> two</div>")
 }
 
 func TestWyUIUndoRedoButtonsAndShortcuts(t *testing.T) {
@@ -231,7 +231,7 @@ func TestWyUIListsAndQuote(t *testing.T) {
 	test.Type(w, "a")
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 	test.Type(w, "b")
-	wysHas(t, w, "<ul><li>a</li><li>b</li></ul>")
+	wysHas(t, w, `<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">a</li><li style="margin-left: 15px">b</li></ul>`)
 	if !high(bullets) || high(numbers) || high(quote) {
 		t.Error("only the bullet button should be active")
 	}
@@ -239,7 +239,7 @@ func TestWyUIListsAndQuote(t *testing.T) {
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 	test.Type(w, "after")
-	wysHas(t, w, "<ul><li>a</li><li>b</li></ul>", "<p>after</p>")
+	wysHas(t, w, `<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">a</li><li style="margin-left: 15px">b</li></ul>`, "<div>after</div>")
 	if high(bullets) {
 		t.Error("bullet button active outside the list")
 	}
@@ -247,21 +247,21 @@ func TestWyUIListsAndQuote(t *testing.T) {
 	// Switching kinds replaces rather than nests; tapping again removes.
 	wysSelectAll(w)
 	wysTap(numbers)
-	wysHas(t, w, "<ol>")
-	wysHasNot(t, w, "<ul>")
+	wysHas(t, w, "<ol ")
+	wysHasNot(t, w, "<ul ")
 	if !high(numbers) || high(bullets) {
 		t.Error("number button should be the only active list button")
 	}
 	wysTap(numbers)
-	wysHasNot(t, w, "<ol>", "<li>")
+	wysHasNot(t, w, "<ol ", "<li ")
 
 	wysTap(quote)
-	wysHas(t, w, "<blockquote>")
+	wysHas(t, w, "<blockquote ")
 	if !high(quote) {
 		t.Error("quote button inactive inside a quote")
 	}
 	wysTap(quote)
-	wysHasNot(t, w, "<blockquote>")
+	wysHasNot(t, w, "<blockquote ")
 	if high(quote) {
 		t.Error("quote button still active")
 	}
@@ -269,21 +269,21 @@ func TestWyUIListsAndQuote(t *testing.T) {
 
 func TestWyUIBackspaceLeavesListItem(t *testing.T) {
 	w, _, _ := wysSetup(t)
-	w.SetHTML("<p>x</p><ul><li>a</li></ul>")
+	w.SetHTML("<div>x</div><ul><li>a</li></ul>")
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyHome})
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
-	wysHas(t, w, "<p>a</p>")
+	wysHas(t, w, "<div>a</div>")
 	wysHasNot(t, w, "<li>")
 }
 
 func TestWyUIBackspaceFirstParagraph(t *testing.T) {
 	for _, c := range []struct{ in, want, not string }{
-		{"<ul><li>a</li></ul>", "<p>a</p>", "<li>"},
-		{"<ol><li>a</li></ol>", "<p>a</p>", "<li>"},
-		{"<blockquote><p>a</p></blockquote>", "<p>a</p>", "<blockquote>"},
-		{"<p>a</p>", "<p>a</p>", ""},
-		{"<ul><li>ab</li></ul>", "<ul><li>b</li></ul>", ""}, // selection: delete only
+		{"<ul><li>a</li></ul>", "<div>a</div>", "<li>"},
+		{"<ol><li>a</li></ol>", "<div>a</div>", "<li>"},
+		{"<blockquote><div>a</div></blockquote>", "<div>a</div>", "<blockquote>"},
+		{"<div>a</div>", "<div>a</div>", ""},
+		{"<ul><li>ab</li></ul>", `<ul style="margin-top: 0; margin-bottom: 0"><li style="margin-left: 15px">b</li></ul>`, ""}, // selection: delete only
 	} {
 		w, _, _ := wysSetup(t)
 		w.SetHTML(c.in)
@@ -303,7 +303,7 @@ func TestWyUIBackspaceFirstParagraph(t *testing.T) {
 
 func TestWyUILinkDialogApplyCancelRemove(t *testing.T) {
 	w, bar, win := wysSetup(t)
-	w.SetHTML("<p>go here now</p>")
+	w.SetHTML("<div>go here now</div>")
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyHome})
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
@@ -342,7 +342,7 @@ func TestWyUILinkDialogApplyCancelRemove(t *testing.T) {
 	})
 	entry.SetText("https://example.com/a?b=1&c=2")
 	test.Tap(wysButton(t, ov, "Apply"))
-	wysHas(t, w, `<p>go <a href="https://example.com/a?b=1&amp;c=2">here</a> now</p>`)
+	wysHas(t, w, `<div>go <a href="https://example.com/a?b=1&amp;c=2">here</a> now</div>`)
 	if win.Canvas().Focused() != fyne.Focusable(w) {
 		t.Error("focus not returned to editor after the dialog")
 	}
@@ -368,12 +368,12 @@ func TestWyUILinkDialogApplyCancelRemove(t *testing.T) {
 	entry.SetText("")
 	test.Tap(wysButton(t, ov, "Apply"))
 	wysHasNot(t, w, "<a ")
-	wysHas(t, w, "<p>go here now</p>")
+	wysHas(t, w, "<div>go here now</div>")
 }
 
 func TestWyUILinkDialogRejectsUnsafeScheme(t *testing.T) {
 	w, bar, win := wysSetup(t)
-	w.SetHTML("<p>text</p>")
+	w.SetHTML("<div>text</div>")
 	wysSelectAll(w)
 	wysTap(wysButton(t, bar, "Link"))
 	ov := wysOverlay(t, win)
@@ -397,7 +397,7 @@ func TestWyUILinkDialogRejectsUnsafeScheme(t *testing.T) {
 
 func TestWyUIColorMenuAndClear(t *testing.T) {
 	w, bar, win := wysSetup(t)
-	w.SetHTML("<p>paint</p>")
+	w.SetHTML("<div>paint</div>")
 	wysSelectAll(w)
 	wysTap(wysButton(t, bar, "Color"))
 	var red *canvas.Text
@@ -415,10 +415,10 @@ func TestWyUIColorMenuAndClear(t *testing.T) {
 		t.Error("focus not returned after choosing a colour")
 	}
 
-	w.SetHTML(`<p><b><i>messy</i></b> <span style="color: #d32f2f">red</span></p>`)
+	w.SetHTML(`<div><b><i>messy</i></b> <span style="color: #d32f2f">red</span></div>`)
 	wysSelectAll(w)
 	wysTap(wysButton(t, bar, "Clear"))
-	if got := w.HTML(); got != "<p>messy red</p>" {
+	if got := w.HTML(); got != "<div>messy red</div>" {
 		t.Errorf("Clear left %q", got)
 	}
 }
@@ -434,12 +434,12 @@ func TestWyUISizeSelectAndToolbarFollowsCaret(t *testing.T) {
 	if sel == nil {
 		t.Fatal("no size select")
 	}
-	w.SetHTML("<p>normal</p>")
+	w.SetHTML("<div>normal</div>")
 	wysSelectAll(w)
 	sel.SetSelected("Large")
 	wysHas(t, w, "font-size: 18px")
 
-	w.SetHTML(`<p>plain <span style="font-size: 28px"><b>huge</b></span></p>`)
+	w.SetHTML(`<div>plain <span style="font-size: 28px"><b>huge</b></span></div>`)
 	b := wysButton(t, bar, "B")
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyHome})
 	w.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
@@ -480,16 +480,16 @@ func TestWyUIOnChangedOnlyForEdits(t *testing.T) {
 func TestWyUIGoldenToolbarAndContent(t *testing.T) {
 	w, _, win := wysSetup(t)
 	win.Canvas().Unfocus()
-	w.SetHTML(`<p>Hello <b>bold</b>, <i>italic</i> and <a href="https://example.com">a link</a>.</p>` +
+	w.SetHTML(`<div>Hello <b>bold</b>, <i>italic</i> and <a href="https://example.com">a link</a>.</div>` +
 		`<ul><li>first</li><li>second</li></ul><ol><li>one</li><li>two</li></ol>` +
-		`<blockquote><p>quoted text</p></blockquote><p><span style="color: #d32f2f">red</span> ` +
-		`<span style="font-size: 18px">large</span></p>`)
+		`<blockquote><div>quoted text</div></blockquote><div><span style="color: #d32f2f">red</span> ` +
+		`<span style="font-size: 18px">large</span></div>`)
 	golden(t, "wysiwyg_toolbar_content", win.Canvas().Capture())
 }
 
 func TestF3LinkDialogFocusesURLAndEscCloses(t *testing.T) {
 	w, bar, win := wysSetup(t)
-	w.SetHTML("<p>text</p>")
+	w.SetHTML("<div>text</div>")
 	wysSelectAll(w)
 	wysTap(wysButton(t, bar, "Link"))
 	ov := wysOverlay(t, win)

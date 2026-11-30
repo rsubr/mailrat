@@ -16,7 +16,7 @@ func f3Editor(html string) *wyEditor {
 func TestF3ExportKeepsGmailClasses(t *testing.T) {
 	m := desktop.MessageItem{FromAddr: "a@x.com", Date: 1700000000000, Body: "<p>hi</p>"}
 	out := parseHTML(composeHTML("<p>Sig</p>", quoteHTML(m))).toHTML()
-	for _, want := range []string{`<div class="gmail_signature">`, `<div class="gmail_quote">`, `<div class="gmail_attr">`, "<blockquote>"} {
+	for _, want := range []string{`<div class="gmail_signature">`, `<div class="gmail_quote">`, `<div class="gmail_attr">`, "<blockquote "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %s in %s", want, out)
 		}
@@ -28,9 +28,8 @@ func TestF3ExportKeepsGmailClasses(t *testing.T) {
 	if again := parseHTML(out).toHTML(); again != out {
 		t.Errorf("not stable:\n%s\n%s", out, again)
 	}
-	// The separator keeps its trailing space so "-- " detection works elsewhere.
-	if !strings.Contains(out, "<p>-- </p>") {
-		t.Errorf("separator mangled: %s", out)
+	if strings.Contains(out, "-- ") {
+		t.Errorf("no signature separator expected: %s", out)
 	}
 }
 

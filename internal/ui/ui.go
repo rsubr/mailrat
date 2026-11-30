@@ -37,7 +37,9 @@ type UI struct {
 	// inline runs background work synchronously; tests set it.
 	inline bool
 
-	saveTail chan struct{} // completion of the latest bgOrdered write
+	saveTail  chan struct{}          // completion of the latest bgOrdered write
+	draftWins map[string]fyne.Window // open compose windows by saved draft (accountID/draftID)
+	draftOf   map[string]string      // draft message (accountID/messageID) to its draftWins key
 
 	accounts      []desktop.AccountItem
 	activeAccount string
@@ -425,7 +427,46 @@ func (u *UI) reloadThreads() {
 		u.refreshListHeader()
 		u.refreshListBar()
 		u.list.Refresh()
+		u.syncOpenThread()
 		u.keepSelectionVisible()
+	})
+}
+
+// syncOpenThread brings the open conversation in line with stored state after
+// a list reload: its labels come from the fresh list, a draft thread that is
+// gone (sent or discarded) closes, and the messages are re-read so a sent
+// message replaces its stale draft.
+func (u *UI) syncOpenThread() {
+	if u.selected == nil || u.threadLoading {
+		return
+	}
+	found := false
+	for _, t := range u.threads {
+		if t.ID == u.selected.ID && t.AccountID == u.selected.AccountID {
+			u.selected.LabelIDs = t.LabelIDs
+			found = true
+			break
+		}
+	}
+	if !found && (u.isDraftThread() || u.activeLabel == "DRAFT") { // left the Drafts list: sent or discarded
+		u.clearSelection()
+		return
+	}
+	gen, t := u.threadGen, *u.selected
+	var msgs []desktop.MessageItem
+	var err error
+	u.bg(func() { msgs, err = u.be.GetThread(t.AccountID, t.ID) }, func() {
+		if gen != u.threadGen || err != nil {
+			return
+		}
+		if len(msgs) == 0 {
+			u.clearSelection()
+			return
+		}
+		u.messages = msgs
+		u.msgCursor = min(u.msgCursor, len(msgs)-1)
+		u.fetchBodies(gen, msgs)
+		u.refreshReader()
 	})
 }
 

@@ -156,7 +156,7 @@ func quoteHTML(m desktop.MessageItem) string {
 	if m.Date != 0 {
 		attr = "On " + quoteDate(m) + ", " + attr
 	}
-	return quoteOpen + `<div class="gmail_attr">` + attr + `</div><blockquote>` + quotedBody(m) + `</blockquote></div>`
+	return quoteOpen + `<div class="gmail_attr">` + attr + `</div><blockquote style="` + gmailQuoteStyle + `">` + quotedBody(m) + `</blockquote></div>`
 }
 
 // forwardHTML builds the "Forwarded message" block used by forward.

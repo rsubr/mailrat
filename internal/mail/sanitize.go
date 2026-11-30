@@ -31,6 +31,9 @@ var dropWithContent = map[atom.Atom]bool{
 var allowedStyleProps = map[string]bool{
 	"color": true, "background-color": true, "font-size": true, "font-family": true,
 	"font-weight": true, "font-style": true, "text-decoration": true, "text-align": true,
+	// Layout props Gmail's own compose emits for lists and quotes.
+	"margin": true, "margin-left": true, "margin-top": true, "margin-bottom": true,
+	"padding-left": true, "border-left": true,
 }
 
 // SanitizeHTML returns html reduced to a strict allowlist of tags, attributes,
