@@ -1,30 +1,22 @@
 #!/usr/bin/env bash
-# Build mailrat for the current OS. The Fyne UI needs cgo (OpenGL), so this
-# must run natively: on macOS it needs Xcode command line tools; on Linux,
-# gcc plus libgl1-mesa-dev and the X11 dev packages.
+# Build mailrat-web: one static, pure-Go binary with the React UI embedded.
+# Needs Go and Node with npm.
 #
-#   ./build.sh          → ./mailrat            (binary)
-#   ./build.sh app      → ./MailRat.app        (macOS .app bundle via fyne)
-#   ./build.sh web      → ./mailrat-web        (web server with the React UI embedded; static, needs Node)
-#   ./build.sh release  → ./dist/              (static Linux amd64 + arm64 archives with checksums)
+#   ./build.sh          → ./mailrat-web (also: ./build.sh web)
+#   ./build.sh release  → ./dist/       (Linux amd64 + arm64 archives with checksums)
 set -euo pipefail
 
-# Pure Go, static, stripped mailrat-web. $1 is the output path; GOOS/GOARCH apply.
+# $1 is the output path; GOOS/GOARCH apply.
 build_web() {
   CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$1" ./cmd/mailrat-web
 }
 
-if [[ "${1:-}" == "app" ]]; then
-  command -v fyne >/dev/null || go install fyne.io/tools/cmd/fyne@latest
-  cd cmd/mailrat
-  # Version: $VERSION, else latest git tag (sans "v"), else FyneApp.toml's.
-  v="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null || true)}"
-  fyne package -os darwin -release ${v:+-app-version "${v#v}"}
-  rm -rf ../../MailRat.app && mv MailRat.app ../../MailRat.app
-elif [[ "${1:-}" == "web" ]]; then
+case "${1:-web}" in
+web)
   (cd web && npm ci && npm run build)
   build_web mailrat-web
-elif [[ "${1:-}" == "release" ]]; then
+  ;;
+release)
   (cd web && npm ci && npm run build)
   rm -rf dist && mkdir dist
   for arch in amd64 arm64; do
@@ -40,6 +32,9 @@ elif [[ "${1:-}" == "release" ]]; then
     (cd dist && sha256sum "$name" > "$name.sha256")
     rm dist/mailrat-web
   done
-else
-  CGO_ENABLED=1 go build -ldflags="-s -w" -o mailrat ./cmd/mailrat
-fi
+  ;;
+*)
+  echo "usage: ./build.sh [web|release]" >&2
+  exit 2
+  ;;
+esac

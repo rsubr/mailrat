@@ -3,10 +3,8 @@ package mail
 import (
 	"encoding/base64"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -15,29 +13,11 @@ import (
 // and counted after base64 encoding.
 const MaxMessageBytes = 25 << 20
 
-// Attachment is a file to attach to an outbound message. With Path set the
-// bytes are read from disk only when the message is built (nothing is held in
-// memory while composing); otherwise Data is the content (nil = empty file).
+// Attachment is a file to attach to an outbound message (nil Data = empty file).
 type Attachment struct {
-	Filename string // display name; defaults to the base name of Path
+	Filename string // display name
 	MIMEType string // optional; guessed from the extension or content when empty or invalid
-	Path     string
 	Data     []byte
-}
-
-// AttachmentSize returns the size in bytes of the attachment content.
-func AttachmentSize(a Attachment) (int64, error) {
-	if a.Path == "" {
-		return int64(len(a.Data)), nil
-	}
-	fi, err := os.Stat(a.Path)
-	if err != nil {
-		return 0, fmt.Errorf("attachment %q: %w", a.Path, err)
-	}
-	if !fi.Mode().IsRegular() {
-		return 0, fmt.Errorf("attachment %q is not a regular file", a.Path)
-	}
-	return fi.Size(), nil
 }
 
 // EncodedSize estimates the size of n bytes after base64 encoding with CRLF
@@ -52,11 +32,7 @@ func EncodedSize(n int64) int64 {
 func CheckAttachmentsSize(atts []Attachment, bodyLen int) error {
 	total := int64(bodyLen)*2 + 4096 // plain + html copies and headers
 	for _, a := range atts {
-		n, err := AttachmentSize(a)
-		if err != nil {
-			return err
-		}
-		total += EncodedSize(n) + 512
+		total += EncodedSize(int64(len(a.Data))) + 512
 	}
 	if total > MaxMessageBytes {
 		return fmt.Errorf("attachments are too large: the message would be about %.1f MB, Gmail's limit is %d MB",
@@ -69,9 +45,6 @@ func CheckAttachmentsSize(atts []Attachment, bodyLen int) error {
 // or quotes. Empty results become "attachment".
 func attachmentName(a Attachment) string {
 	name := a.Filename
-	if name == "" {
-		name = a.Path
-	}
 	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
 		name = name[i+1:]
 	}
@@ -117,23 +90,6 @@ func attachmentType(a Attachment, name string, data []byte) string {
 		}
 	}
 	return "application/octet-stream"
-}
-
-// readAttachment returns the attachment bytes, reading Path from disk.
-func readAttachment(a Attachment) ([]byte, error) {
-	if a.Path == "" {
-		return a.Data, nil
-	}
-	f, err := os.Open(a.Path)
-	if err != nil {
-		return nil, fmt.Errorf("attachment %q: %w", a.Path, err)
-	}
-	defer f.Close()
-	data, err := io.ReadAll(f)
-	if err != nil {
-		return nil, fmt.Errorf("attachment %q: %w", a.Path, err)
-	}
-	return data, nil
 }
 
 // writeAttachment writes one attachment part (with its boundary line).

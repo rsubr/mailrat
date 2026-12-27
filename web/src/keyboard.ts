@@ -1,4 +1,4 @@
-// All keyboard shortcuts (ui-spec 13; reference internal/ui/shortcut.go).
+// All keyboard shortcuts.
 //
 // Browser-reserved chords keep their binding and get an Alt fallback:
 //   Ctrl/Cmd+N (new message)      Chrome never delivers it        -> Alt+N

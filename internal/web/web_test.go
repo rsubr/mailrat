@@ -71,7 +71,6 @@ func newEnv(t *testing.T) *env {
 	t.Setenv("MAILRAT_DATA_DIR", dir)
 	seed(t, filepath.Join(dir, "mailrat.db"))
 	app := desktop.NewApp()
-	app.NoBrowser = true
 	ts := httptest.NewUnstartedServer(nil)
 	s, err := New(app, Options{Addr: ts.Listener.Addr().String(), DataDir: dir, Token: testToken})
 	if err != nil {

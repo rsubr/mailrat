@@ -66,7 +66,7 @@ describe('outgoing', () => {
 });
 
 describe('format', () => {
-  it('matches the native list formats', () => {
+  it('formats list dates', () => {
     const now = new Date(2026, 4, 20, 12);
     expect(listDate(+new Date(2026, 4, 20, 9, 5), now)).toBe('9:05 AM');
     expect(listDate(+new Date(2026, 4, 19), now)).toBe('Yesterday');

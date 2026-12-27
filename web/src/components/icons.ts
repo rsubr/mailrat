@@ -1,4 +1,4 @@
-// Outline icons on a 24x24 grid, copied verbatim from internal/ui/icons.go:iconPaths.
+// Outline icons on a 24x24 grid.
 export const iconPaths = {
 	"inbox":       `<path d="M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M3 13h5l1 3h6l1-3h5"/>`,
 	"star":        `<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"/>`,

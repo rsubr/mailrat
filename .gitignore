@@ -1,5 +1,4 @@
 # Binaries
-/mailrat
 /bin/
 /dist/
 
@@ -43,19 +42,16 @@ Thumbs.db
 coverage.out
 coverage.html
 
-# Build output
-MailRat.app/
-cmd/mailrat/MailRat.app/
+# Playwright
 .playwright-mcp/
 
 # Agent worktrees
 .claude/worktrees/
 
-# UX test environment (Xvfb profile, shots, logs)
-.ux/
-internal/ui/testdata/failed/
-
 # Web server build
 /mailrat-web
 internal/web/dist/*
 !internal/web/dist/.gitkeep
+
+# Compose settings
+.env

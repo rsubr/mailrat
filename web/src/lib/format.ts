@@ -81,7 +81,7 @@ export function initials(s: string): string {
 }
 
 const AVATARS = ['#0a84ff', '#30b050', '#ff9f0a', '#bf5af2', '#ff453a', '#64d2ff', '#ac8e68', '#ff375f'];
-/** Same colour as ui.avatarColor: 64-bit wrapping hash. */
+/** A stable colour per name: 64-bit wrapping hash. */
 export function avatarColor(s: string): string {
   let h = 0n;
   for (const ch of s) h = BigInt.asIntN(64, BigInt(ch.codePointAt(0)!) + BigInt.asIntN(64, h << 5n) - h);

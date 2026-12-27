@@ -1,4 +1,4 @@
-/* Tokens from ui-spec section 2. data-theme re-scopes them: the app on <html>, the reader panel on .reader. */
+/* Design tokens. data-theme re-scopes them: the app on <html>, the reader panel on .reader. */
 :root, [data-theme='light'] {
   color-scheme: light;
   --bg: #ffffff; --side: #f1f1f3; --overlay: #ffffff; --input: #f1f1f3; --button: #e9e9eb; --fg: #1c1c1e; --subtle: #66666b;

@@ -1,4 +1,4 @@
-// The main window's state and actions, mirroring internal/ui.
+// The main window's state and actions.
 import { api, ApiError, type ThreadQuery } from './api/client';
 import type { Account, Label, Message, Outbound, Thread, MessageBody } from './api/types';
 import { createStore } from './lib/store';

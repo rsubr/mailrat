@@ -42,7 +42,7 @@ jobs:
       - name: Test Go
         env:
           CGO_ENABLED: 0
-        run: go test ./internal/... ./cmd/mailrat-web
+        run: go test ./...
 
       - name: Typecheck and test web
         working-directory: web

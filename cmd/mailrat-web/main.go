@@ -63,7 +63,6 @@ func run() error {
 	defer ln.Close()
 
 	app := desktop.NewApp()
-	app.NoBrowser = true
 	handler, err := web.New(app, web.Options{Addr: *addr, AllowHosts: allow, DataDir: dir, Token: token})
 	if err != nil {
 		return err

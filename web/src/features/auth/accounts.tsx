@@ -44,7 +44,8 @@ export async function addAccount() {
           <ol>
             <li>Enable the Gmail API and People API.</li>
             <li>Create an OAuth client ID of type “Desktop app”.</li>
-            <li>Add your Google address as a test user.</li>
+            <li>On the OAuth consent screen, add your Google address as a test user.</li>
+            <li>Set the consent screen to “In production”. While it is in “Testing”, sign-ins expire after 7 days.</li>
             <li>Download the client JSON and choose it here.</li>
           </ol>
         </div>

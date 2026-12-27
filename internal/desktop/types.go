@@ -3,8 +3,6 @@ package desktop
 import (
 	"bytes"
 	"html"
-	"mime"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -150,40 +148,23 @@ type OutboundMsg struct {
 // slice, so it can no longer be compared with ==.
 func (m OutboundMsg) Equal(o OutboundMsg) bool {
 	return slices.EqualFunc(m.Attachments, o.Attachments, func(a, b OutAttachment) bool {
-		return a.Filename == b.Filename && a.MIMEType == b.MIMEType && a.Size == b.Size && a.Path == b.Path && bytes.Equal(a.Data, b.Data)
+		return a.Filename == b.Filename && a.MIMEType == b.MIMEType && a.Size == b.Size && bytes.Equal(a.Data, b.Data)
 	}) && m.AccountID == o.AccountID && m.To == o.To && m.Cc == o.Cc && m.Bcc == o.Bcc && m.Subject == o.Subject &&
 		m.Body == o.Body && m.InReplyTo == o.InReplyTo && m.References == o.References && m.ThreadID == o.ThreadID && m.DraftID == o.DraftID
 }
 
-// OutAttachment is a file attached to a message being composed. Set Path for a
-// file on disk, or Data for content already in memory (such as the attachments
-// of a reopened draft); Size is informational (see StatAttachment).
+// OutAttachment is a file attached to a message being composed. Size is
+// informational.
 type OutAttachment struct {
 	Filename string
 	MIMEType string
 	Size     int64
-	Path     string
 	Data     []byte
 }
 
 // MaxAttachmentBytes is Gmail's 25 MB message limit, which the base64-encoded
 // attachments and body must fit in.
 const MaxAttachmentBytes = mail.MaxMessageBytes
-
-// StatAttachment describes the file at path for display in the compose window.
-// It fails for missing, unreadable, non-regular or oversized files.
-func StatAttachment(path string) (OutAttachment, error) {
-	a := mail.Attachment{Path: path}
-	n, err := mail.AttachmentSize(a)
-	if err != nil {
-		return OutAttachment{}, err
-	}
-	if err := mail.CheckAttachmentsSize([]mail.Attachment{a}, 0); err != nil {
-		return OutAttachment{}, err
-	}
-	name := filepath.Base(path)
-	return OutAttachment{Filename: name, MIMEType: mime.TypeByExtension(strings.ToLower(filepath.Ext(name))), Size: n, Path: path}, nil
-}
 
 // CheckAttachments reports whether atts plus a body of bodyLen bytes fit in a
 // single Gmail message, so the compose window can refuse a file when it is added.
@@ -194,7 +175,7 @@ func CheckAttachments(atts []OutAttachment, bodyLen int) error {
 func toMailAttachments(in []OutAttachment) []mail.Attachment {
 	out := make([]mail.Attachment, len(in))
 	for i, a := range in {
-		out[i] = mail.Attachment{Filename: a.Filename, MIMEType: a.MIMEType, Path: a.Path, Data: a.Data}
+		out[i] = mail.Attachment{Filename: a.Filename, MIMEType: a.MIMEType, Data: a.Data}
 	}
 	return out
 }

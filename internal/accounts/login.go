@@ -8,8 +8,7 @@ import (
 	"github.com/mailrat/mailrat/internal/storage"
 )
 
-// Login is one in-progress browser sign-in for GUI callers. Unlike
-// AddAccount it never touches stdin or stdout: the caller shows AuthURL, the
+// Login is one in-progress browser sign-in: the caller shows AuthURL, the
 // loopback listener catches Google's redirect, and a pasted redirect URL
 // (Submit) is the fallback when the browser cannot reach localhost.
 type Login struct {
@@ -40,10 +39,6 @@ func (m *Manager) BeginLogin() (*Login, error) {
 
 // AuthURL is the Google consent URL to open in a browser.
 func (l *Login) AuthURL() string { return l.flow.authURL }
-
-// OpenBrowser asks the OS to open the consent page; false means the caller
-// should show AuthURL for the user to open themselves.
-func (l *Login) OpenBrowser() bool { return tryOpenBrowser(l.flow.authURL) }
 
 // Submit accepts a pasted redirect URL (or bare code) as an alternative to the
 // automatic callback. Wait then completes with it. A rejected paste leaves the
