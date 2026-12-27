@@ -10,6 +10,7 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	netmail "net/mail"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -181,7 +182,18 @@ func buildRaw(msg OutboundMessage) string {
 // sent as multipart/alternative (text/plain then text/html). With attachments
 // the body becomes the first part of a multipart/mixed message.
 func buildMessage(msg OutboundMessage) (string, error) {
-	if err := CheckAttachmentsSize(msg.Attachments, len(msg.Body)); err != nil {
+	// Images pasted into the body travel as their own parts, not inside the HTML.
+	var images []inlineImage
+	if isHTMLBody(msg.Body) {
+		if body, found := extractImages(SanitizeHTML(msg.Body)); len(found) > 0 {
+			msg.Body, images = body, found
+		}
+	}
+	sized := msg.Attachments
+	for _, img := range images {
+		sized = append(slices.Clip(sized), Attachment{Data: img.data})
+	}
+	if err := CheckAttachmentsSize(sized, len(msg.Body)); err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -209,13 +221,13 @@ func buildMessage(msg OutboundMessage) (string, error) {
 	writeHeader(&b, "MIME-Version", "1.0")
 
 	if len(msg.Attachments) == 0 {
-		writeBody(&b, msg.Body)
+		writeBody(&b, msg.Body, images)
 		return b.String(), nil
 	}
 	mixed := fmt.Sprintf("mailrat_mixed_%x", time.Now().UnixNano())
 	b.WriteString(fmt.Sprintf("Content-Type: multipart/mixed; boundary=%q\r\n\r\n", mixed))
 	b.WriteString("--" + mixed + "\r\n")
-	writeBody(&b, msg.Body)
+	writeBody(&b, msg.Body, images)
 	used := map[string]bool{}
 	for _, a := range msg.Attachments {
 		data, err := readAttachment(a)
@@ -234,14 +246,20 @@ func buildMessage(msg OutboundMessage) (string, error) {
 }
 
 // writeBody writes the body's Content-Type header, a blank line and the body:
-// multipart/alternative for HTML, otherwise text/plain.
-func writeBody(b *strings.Builder, body string) {
-	if strings.HasPrefix(strings.TrimSpace(body), "<") {
+// multipart/alternative for HTML, otherwise text/plain. With images the HTML
+// part is a multipart/related holding them. An HTML body is already sanitised
+// when images were extracted from it.
+func writeBody(b *strings.Builder, body string, images []inlineImage) {
+	if isHTMLBody(body) || len(images) > 0 {
 		clean := SanitizeHTML(body)
 		boundary := fmt.Sprintf("mailrat_%x", time.Now().UnixNano())
 		b.WriteString(fmt.Sprintf("Content-Type: multipart/alternative; boundary=%q\r\n\r\n", boundary))
 		writePart(b, boundary, "text/plain", htmlToText(clean))
-		writePart(b, boundary, "text/html", clean)
+		if len(images) == 0 {
+			writePart(b, boundary, "text/html", clean)
+		} else {
+			writeRelated(b, boundary, clean, images)
+		}
 		b.WriteString("--" + boundary + "--\r\n")
 	} else {
 		writePart(b, "", "text/plain", body)

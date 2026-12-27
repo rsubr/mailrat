@@ -17,7 +17,7 @@ const (
 const (
 	messageSelectColumns = `id, thread_id, account_id, subject, from_addr, to_addr, snippet, body,
 	       internal_date, is_unread, cache_state, has_attachments, message_id, cc_addr, bcc_addr,
-	       reply_to, references_hdr, in_reply_to,
+	       reply_to, references_hdr, in_reply_to, recipients_known,
 	       (SELECT COUNT(*) FROM message_labels ml WHERE ml.message_id = id AND ml.account_id = account_id AND ml.label_id = 'STARRED')`
 	messageOrderDesc = ` ORDER BY internal_date DESC`
 	messageOrderAsc  = ` ORDER BY internal_date ASC`
@@ -25,8 +25,8 @@ const (
 		INSERT INTO messages
 			(id, thread_id, account_id, subject, from_addr, to_addr, snippet, body,
 			 internal_date, is_unread, cache_state, has_attachments, message_id, cc_addr, bcc_addr,
-			 reply_to, references_hdr, in_reply_to)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			 reply_to, references_hdr, in_reply_to, recipients_known)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id, account_id) DO UPDATE SET
 			thread_id       = excluded.thread_id,
 			subject         = excluded.subject,
@@ -36,14 +36,15 @@ const (
 			body            = CASE WHEN excluded.cache_state != 'metadata_only' THEN excluded.body ELSE messages.body END,
 			internal_date   = excluded.internal_date,
 			is_unread       = excluded.is_unread,
-			cache_state     = CASE WHEN excluded.cache_state > messages.cache_state THEN excluded.cache_state ELSE messages.cache_state END,
+			cache_state     = CASE WHEN excluded.cache_state != 'metadata_only' THEN excluded.cache_state ELSE messages.cache_state END,
 			has_attachments = CASE WHEN excluded.has_attachments = 1 THEN 1 ELSE messages.has_attachments END,
 			message_id      = CASE WHEN excluded.message_id != '' THEN excluded.message_id ELSE messages.message_id END,
 			cc_addr         = CASE WHEN excluded.cc_addr != '' THEN excluded.cc_addr ELSE messages.cc_addr END,
 			bcc_addr        = CASE WHEN excluded.bcc_addr != '' THEN excluded.bcc_addr ELSE messages.bcc_addr END,
 			reply_to        = COALESCE(excluded.reply_to, messages.reply_to),
 			references_hdr  = COALESCE(excluded.references_hdr, messages.references_hdr),
-			in_reply_to     = COALESCE(excluded.in_reply_to, messages.in_reply_to)
+			in_reply_to     = COALESCE(excluded.in_reply_to, messages.in_reply_to),
+			recipients_known = MAX(excluded.recipients_known, messages.recipients_known)
 	`
 )
 
@@ -62,13 +63,16 @@ type Message struct {
 	// three fields are then empty and mean "unknown", not "absent".
 	ReplyTo, References, InReplyTo string
 	HeadersKnown                   bool
-	Snippet                        string
-	Body                           string
-	InternalDate                   int64
-	IsUnread                       bool
-	IsStarred                      bool
-	CacheState                     CacheState
-	HasAttachments                 bool
+	// RecipientsKnown is false for messages whose To/Cc/Bcc were stored by a
+	// parser that missed differently cased header names.
+	RecipientsKnown bool
+	Snippet         string
+	Body            string
+	InternalDate    int64
+	IsUnread        bool
+	IsStarred       bool
+	CacheState      CacheState
+	HasAttachments  bool
 }
 
 func (s *Store) UpsertMessage(m Message) error {
@@ -103,6 +107,18 @@ func (s *Store) UpsertMessageMeta(m Message, labelIDs []string, setLabels bool) 
 	return tx.Commit()
 }
 
+// SetMessageHeaders records refetched recipient and reply headers. It touches
+// nothing else, so it cannot undo a concurrent read or body update.
+func (s *Store) SetMessageHeaders(m Message) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE messages SET to_addr = ?, cc_addr = ?, bcc_addr = ?,
+		reply_to = ?, references_hdr = ?, in_reply_to = ?, recipients_known = 1
+		WHERE id = ? AND account_id = ?`,
+		m.ToAddr, m.CcAddr, m.BccAddr, m.ReplyTo, m.References, m.InReplyTo, m.ID, m.AccountID)
+	return err
+}
+
 func (s *Store) GetMessage(accountID, messageID string) (Message, error) {
 	row := s.db.QueryRow(`
 		SELECT `+messageSelectColumns+`
@@ -110,7 +126,7 @@ func (s *Store) GetMessage(accountID, messageID string) (Message, error) {
 	`, messageID, accountID)
 	m, err := scanMessageRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Message{}, fmt.Errorf("message %q not found", messageID)
+		return Message{}, fmt.Errorf("message %q not found: %w", messageID, sql.ErrNoRows)
 	}
 	return m, err
 }
@@ -195,6 +211,7 @@ func messageUpsertArgs(m Message) []any {
 		nullIf(m.HeadersKnown, m.ReplyTo),
 		nullIf(m.HeadersKnown, m.References),
 		nullIf(m.HeadersKnown, m.InReplyTo),
+		boolToInt(m.RecipientsKnown),
 	}
 }
 
@@ -226,7 +243,7 @@ func scanMessageRow(row rowScanner) (Message, error) {
 	if err := row.Scan(
 		&m.ID, &m.ThreadID, &m.AccountID, &m.Subject, &m.FromAddr, &m.ToAddr,
 		&m.Snippet, &m.Body, &m.InternalDate, &isUnread, &m.CacheState, &hasAttachments, &m.MessageID,
-		&m.CcAddr, &m.BccAddr, &replyTo, &refs, &irt, &isStarred,
+		&m.CcAddr, &m.BccAddr, &replyTo, &refs, &irt, &m.RecipientsKnown, &isStarred,
 	); err != nil {
 		return Message{}, err
 	}

@@ -54,3 +54,8 @@ cmd/mailrat/MailRat.app/
 # UX test environment (Xvfb profile, shots, logs)
 .ux/
 internal/ui/testdata/failed/
+
+# Web server build
+/mailrat-web
+internal/web/dist/*
+!internal/web/dist/.gitkeep

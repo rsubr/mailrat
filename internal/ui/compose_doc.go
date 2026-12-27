@@ -1,13 +1,14 @@
 package ui
 
 import (
+	"github.com/mailrat/mailrat/internal/desktop"
 	"reflect"
 	"strings"
 )
 
 // quoteOpen starts every reply/forward quote block built by quoteHTML/forwardHTML;
 // compose uses it to tell a fresh reply/forward seed from a reopened draft body.
-const quoteOpen = `<div class="gmail_quote">`
+const quoteOpen = desktop.QuoteOpen
 
 // sigBlock is the signature as inserted into the editor (no "-- " separator, no gap).
 func sigBlock(sig string) string {

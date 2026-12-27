@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"errors"
+	"slices"
 )
 
 // Attachment holds metadata and optionally the binary content of a message attachment.
@@ -12,6 +13,13 @@ type Attachment struct {
 	Size         int64  // bytes
 	AttachmentID string // Gmail part attachment ID; empty for small inline attachments
 	Data         []byte // binary content; nil if not yet downloaded
+	ContentID    string // MIME Content-ID without <>; the target of cid: URLs
+}
+
+// Listed reports whether any of atts is a file to show. Nameless parts are
+// inline images, reachable only through their Content-ID.
+func Listed(atts []Attachment) bool {
+	return slices.ContainsFunc(atts, func(a Attachment) bool { return a.Name != "" })
 }
 
 // UpsertAttachments replaces all attachment records for (accountID, messageID).
@@ -40,16 +48,16 @@ func upsertAttachmentsTx(tx *sql.Tx, accountID, messageID string, attachments []
 
 	for _, a := range attachments {
 		if _, err := tx.Exec(
-			`INSERT INTO attachments (message_id, account_id, name, mime_type, size, attachment_id, data)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			messageID, accountID, a.Name, a.MimeType, a.Size, a.AttachmentID, a.Data,
+			`INSERT INTO attachments (message_id, account_id, name, mime_type, size, attachment_id, data, content_id)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			messageID, accountID, a.Name, a.MimeType, a.Size, a.AttachmentID, a.Data, a.ContentID,
 		); err != nil {
 			return err
 		}
 	}
 
 	// The flag drives list paperclips and whether readers load attachments.
-	if len(attachments) > 0 {
+	if Listed(attachments) {
 		if _, err := tx.Exec(
 			`UPDATE messages SET has_attachments = 1 WHERE id = ? AND account_id = ?`,
 			messageID, accountID,
@@ -63,7 +71,7 @@ func upsertAttachmentsTx(tx *sql.Tx, accountID, messageID string, attachments []
 // GetAttachments returns all attachments for a message, including cached binary data.
 func (s *Store) GetAttachments(accountID, messageID string) ([]Attachment, error) {
 	rows, err := s.db.Query(
-		`SELECT name, mime_type, size, attachment_id, data FROM attachments
+		`SELECT name, mime_type, size, attachment_id, data, content_id FROM attachments
 		 WHERE message_id = ? AND account_id = ?
 		 ORDER BY rowid`,
 		messageID, accountID,
@@ -76,7 +84,7 @@ func (s *Store) GetAttachments(accountID, messageID string) ([]Attachment, error
 	var out []Attachment
 	for rows.Next() {
 		var a Attachment
-		if err := rows.Scan(&a.Name, &a.MimeType, &a.Size, &a.AttachmentID, &a.Data); err != nil {
+		if err := rows.Scan(&a.Name, &a.MimeType, &a.Size, &a.AttachmentID, &a.Data, &a.ContentID); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -88,7 +96,7 @@ func (s *Store) GetAttachments(accountID, messageID string) ([]Attachment, error
 // read, so opening a message does not load attachment bytes into memory.
 func (s *Store) GetAttachmentsMeta(accountID, messageID string) ([]Attachment, error) {
 	rows, err := s.db.Query(
-		`SELECT name, mime_type, size, attachment_id FROM attachments
+		`SELECT name, mime_type, size, attachment_id, content_id FROM attachments
 		 WHERE message_id = ? AND account_id = ?
 		 ORDER BY rowid`,
 		messageID, accountID,
@@ -101,7 +109,7 @@ func (s *Store) GetAttachmentsMeta(accountID, messageID string) ([]Attachment, e
 	var out []Attachment
 	for rows.Next() {
 		var a Attachment
-		if err := rows.Scan(&a.Name, &a.MimeType, &a.Size, &a.AttachmentID); err != nil {
+		if err := rows.Scan(&a.Name, &a.MimeType, &a.Size, &a.AttachmentID, &a.ContentID); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

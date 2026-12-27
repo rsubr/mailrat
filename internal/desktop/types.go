@@ -30,6 +30,7 @@ type AccountSettingsItem struct {
 type GlobalSettingsItem struct {
 	SyncFrequency    string // "15m", "1h", "manual"
 	DefaultAccountID string
+	ImageMode        string // ImagesOff, ImagesSecure, ImagesAlways
 }
 
 // Sync scope modes for SyncConfigItem.
@@ -83,15 +84,18 @@ type MessageItem struct {
 	BccAddr   string
 	// ReplyTo, References and InReplyTo are the raw reply headers (unfolded).
 	// They are empty when absent or not yet fetched.
-	ReplyTo        string
-	References     string
-	InReplyTo      string
-	Body           string
-	Snippet        string
-	Date           int64
-	IsUnread       bool
-	HasAttachments bool
-	Attachments    []AttachmentItem
+	ReplyTo    string
+	References string
+	InReplyTo  string
+	// RecipientsKnown is false when To/Cc/Bcc may be incomplete; see
+	// GetMessageHeaders.
+	RecipientsKnown bool
+	Body            string
+	Snippet         string
+	Date            int64
+	IsUnread        bool
+	HasAttachments  bool
+	Attachments     []AttachmentItem
 }
 
 // LabelItem is the frontend representation of a Gmail label.
@@ -226,36 +230,40 @@ func threadSummaryToItem(t storage.ThreadSummary) ThreadItem {
 
 func messageToItem(m storage.Message) MessageItem {
 	return MessageItem{
-		ID:             m.ID,
-		ThreadID:       m.ThreadID,
-		MessageID:      m.MessageID,
-		AccountID:      m.AccountID,
-		Subject:        m.Subject,
-		FromAddr:       m.FromAddr,
-		ToAddr:         m.ToAddr,
-		CcAddr:         m.CcAddr,
-		BccAddr:        m.BccAddr,
-		ReplyTo:        m.ReplyTo,
-		References:     m.References,
-		InReplyTo:      m.InReplyTo,
-		Body:           mail.RepairMojibake(m.Body),
-		Snippet:        html.UnescapeString(m.Snippet),
-		Date:           m.InternalDate,
-		IsUnread:       m.IsUnread,
-		HasAttachments: m.HasAttachments,
-		Attachments:    []AttachmentItem{},
+		ID:              m.ID,
+		ThreadID:        m.ThreadID,
+		MessageID:       m.MessageID,
+		AccountID:       m.AccountID,
+		Subject:         m.Subject,
+		FromAddr:        m.FromAddr,
+		ToAddr:          m.ToAddr,
+		CcAddr:          m.CcAddr,
+		BccAddr:         m.BccAddr,
+		ReplyTo:         m.ReplyTo,
+		References:      m.References,
+		InReplyTo:       m.InReplyTo,
+		RecipientsKnown: m.RecipientsKnown,
+		Body:            mail.RepairMojibake(m.Body),
+		Snippet:         html.UnescapeString(m.Snippet),
+		Date:            m.InternalDate,
+		IsUnread:        m.IsUnread,
+		HasAttachments:  m.HasAttachments,
+		Attachments:     []AttachmentItem{},
 	}
 }
 
 func attachmentsToItems(atts []storage.Attachment) []AttachmentItem {
-	out := make([]AttachmentItem, len(atts))
-	for i, a := range atts {
-		out[i] = AttachmentItem{
+	out := make([]AttachmentItem, 0, len(atts))
+	for _, a := range atts {
+		if a.Name == "" {
+			continue // inline image, shown through its cid: reference
+		}
+		out = append(out, AttachmentItem{
 			Name:         a.Name,
 			MimeType:     a.MimeType,
 			Size:         a.Size,
 			AttachmentID: a.AttachmentID,
-		}
+		})
 	}
 	return out
 }

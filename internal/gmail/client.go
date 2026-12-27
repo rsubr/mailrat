@@ -534,31 +534,29 @@ func parseMessageMeta(m *gmailv1.Message) MessageMeta {
 	}
 
 	if m.Payload != nil {
+		// Header names are case-insensitive and Gmail echoes them as sent.
 		for _, h := range m.Payload.Headers {
-			switch h.Name {
-			case headerSubject:
+			is := func(name string) bool { return strings.EqualFold(h.Name, name) }
+			switch {
+			case is(headerSubject):
 				meta.Subject = h.Value
-			case headerFrom:
+			case is(headerFrom):
 				meta.From = h.Value
-			case headerTo:
+			case is(headerTo):
 				meta.To = h.Value
-			case headerCC:
+			case is(headerCC):
 				meta.Cc = h.Value
-			case headerBCC:
+			case is(headerBCC):
 				meta.Bcc = h.Value
-			case headerMessageID:
+			case is(headerMessageID):
 				meta.MessageID = h.Value
-			default:
-				// Header names are case-insensitive and Gmail echoes them as sent.
-				// A repeated header keeps its first value.
-				switch {
-				case strings.EqualFold(h.Name, headerReplyTo):
-					meta.ReplyTo = firstValue(meta.ReplyTo, h.Value)
-				case strings.EqualFold(h.Name, headerRefs):
-					meta.References = firstValue(meta.References, h.Value)
-				case strings.EqualFold(h.Name, headerInReplyTo):
-					meta.InReplyTo = firstValue(meta.InReplyTo, h.Value)
-				}
+			// A repeated reply header keeps its first value.
+			case is(headerReplyTo):
+				meta.ReplyTo = firstValue(meta.ReplyTo, h.Value)
+			case is(headerRefs):
+				meta.References = firstValue(meta.References, h.Value)
+			case is(headerInReplyTo):
+				meta.InReplyTo = firstValue(meta.InReplyTo, h.Value)
 			}
 		}
 	}
@@ -680,8 +678,15 @@ func collectAttachments(part *gmailv1.MessagePart, out *[]Attachment) {
 	if part == nil {
 		return
 	}
-	// A part is an attachment if it has a filename.
-	if part.Filename != "" {
+	contentID := ""
+	for _, h := range part.Headers {
+		if strings.EqualFold(h.Name, "Content-ID") {
+			contentID = strings.Trim(strings.TrimSpace(h.Value), "<>")
+		}
+	}
+	// A part is an attachment if it has a filename, or is an inline image the
+	// HTML refers to by Content-ID.
+	if part.Filename != "" || (contentID != "" && strings.HasPrefix(part.MimeType, "image/")) {
 		size := int64(0)
 		attachmentID := ""
 		var inlineData []byte
@@ -697,6 +702,9 @@ func collectAttachments(part *gmailv1.MessagePart, out *[]Attachment) {
 				inlineData = decoded
 				// Use a stable synthetic ID so callers can reference this attachment.
 				attachmentID = "name:" + part.Filename
+				if part.Filename == "" {
+					attachmentID = "cid:" + contentID
+				}
 			}
 		}
 		*out = append(*out, Attachment{
@@ -705,6 +713,7 @@ func collectAttachments(part *gmailv1.MessagePart, out *[]Attachment) {
 			Size:         size,
 			AttachmentID: attachmentID,
 			InlineData:   inlineData,
+			ContentID:    contentID,
 		})
 	}
 	for _, p := range part.Parts {

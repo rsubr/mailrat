@@ -1,0 +1,16 @@
+[Unit]
+Description=mailrat web UI
+After=network-online.target
+Wants=network-online.target
+# Keep retrying: the bind fails until Tailscale is up.
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=%h/.local/bin/mailrat-web --addr 100.122.132.2:9000
+# stdout only carries the access link; keep the token out of the journal.
+StandardOutput=null
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

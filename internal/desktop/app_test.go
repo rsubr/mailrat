@@ -331,3 +331,10 @@ func TestRollbackOpNotFoundPurgesLocal(t *testing.T) {
 		t.Fatalf("404 must not be logged: %v", a.GetAPIErrors())
 	}
 }
+
+// Accounts can outlive credentials.json; that must be an error, not a panic.
+func TestGmailClientWithoutCredentials(t *testing.T) {
+	if _, err := NewApp().gmailClient("a1"); err == nil {
+		t.Fatal("want an error")
+	}
+}

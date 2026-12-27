@@ -33,6 +33,7 @@ type Attachment struct {
 	Size         int64
 	AttachmentID string // Gmail part attachment ID; empty for small inline attachments
 	InlineData   []byte // decoded bytes for small attachments embedded in the message payload
+	ContentID    string // Content-ID header without <>
 }
 
 // Thread is a Gmail thread.

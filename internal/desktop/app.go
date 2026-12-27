@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,6 +42,10 @@ type App struct {
 
 	attachments *mail.AttachmentCache
 
+	// PauseImages stops image fetching until resume is called; nil when nothing
+	// fetches images. Set before Start.
+	PauseImages func() (resume func())
+
 	// fillHeaders backfills reply headers; nil means fillReplyHeaders. Tests swap it.
 	fillHeaders func(storage.Message) storage.Message
 
@@ -62,6 +67,11 @@ type App struct {
 	loginMu     sync.Mutex
 	login       *accounts.Login
 	loginCancel context.CancelFunc
+
+	// NoBrowser stops BeginLogin from opening a browser on this machine; the
+	// caller shows the returned URL instead (web server).
+	NoBrowser bool
+	startErr  error
 }
 
 // NewApp creates a new App instance.
@@ -71,6 +81,14 @@ func NewApp() *App {
 
 // SetEventHandler registers the callback that receives backend events.
 func (a *App) SetEventHandler(h EventHandler) { a.onEvent = h }
+
+// Ready reports why Start could not open the database, or nil.
+func (a *App) Ready() error {
+	if a.store == nil && a.startErr == nil {
+		return fmt.Errorf("not started")
+	}
+	return a.startErr
+}
 
 // Start opens the database and begins background sync.
 func (a *App) Start(ctx context.Context) {
@@ -83,12 +101,14 @@ func (a *App) startup(ctx context.Context) {
 
 	dir, err := dataDir()
 	if err != nil {
+		a.startErr = fmt.Errorf("data dir: %w", err)
 		a.logError(fmt.Sprintf("data dir: %v", err))
 		return
 	}
 
 	store, err := storage.Open(filepath.Join(dir, "mailrat.db"))
 	if err != nil {
+		a.startErr = fmt.Errorf("open db: %w", err)
 		a.logError(fmt.Sprintf("open db: %v", err))
 		return
 	}
@@ -325,7 +345,7 @@ func (a *App) BeginLogin() (string, error) {
 	login.OnError = func(err error) { a.emitEvent("account:add:retry", err.Error()) }
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.login, a.loginCancel = login, cancel
-	if !login.OpenBrowser() && os.Getenv("MAILRAT_OAUTH_HEADLESS") == "1" {
+	if !a.NoBrowser && !login.OpenBrowser() && os.Getenv("MAILRAT_OAUTH_HEADLESS") == "1" {
 		a.handoffHeadlessLogin(ctx, login)
 	}
 	go func() {
@@ -418,10 +438,21 @@ func (a *App) CancelLogin() {
 	}
 }
 
-// RemoveAccount deletes an account and all its local data via FK cascade.
+// RemoveAccount deletes an account and all its local data, cached images included.
 func (a *App) RemoveAccount(accountID string) error {
+	_, err := a.removeAccount(accountID, false)
+	return err
+}
+
+// RemoveAccountAndRevoke also revokes the Google grant before the token is
+// deleted. A failed revocation does not stop the removal; revoked reports it.
+func (a *App) RemoveAccountAndRevoke(accountID string) (revoked bool, err error) {
+	return a.removeAccount(accountID, true)
+}
+
+func (a *App) removeAccount(accountID string, revoke bool) (revoked bool, err error) {
 	if a.store == nil {
-		return fmt.Errorf("store not initialized")
+		return false, fmt.Errorf("store not initialized")
 	}
 	// Stop everything that could still write for this account, as RefetchAccount
 	// does: held trashes are dropped and the queue paused, and the delete waits
@@ -430,20 +461,47 @@ func (a *App) RemoveAccount(accountID string) error {
 		a.trash.DropPrefix(accountID + "/")
 	}
 	a.stopSyncPrefetch(accountID)
+	if a.PauseImages != nil {
+		defer a.PauseImages()()
+	}
 	if a.queue != nil {
 		defer a.queue.Pause(accountID)()
 	}
 	a.syncMu.Lock()
 	defer a.syncMu.Unlock()
+	if revoke {
+		acc, err := a.store.GetAccount(accountID)
+		if err == nil {
+			err = accounts.Revoke(context.Background(), acc.TokenJSON)
+		}
+		if revoked = err == nil; !revoked {
+			a.logWarning(fmt.Sprintf("revoke Google access: %v", err))
+		}
+	}
 	if err := a.store.DeleteAccount(accountID); err != nil {
-		return err
+		return revoked, err
 	}
 	// The default sender must not outlive its account.
 	if gs, err := a.store.GetGlobalSettings(); err == nil && gs.DefaultAccountID == accountID {
 		gs.DefaultAccountID = ""
-		return a.store.SetGlobalSettings(gs)
+		if err := a.store.SetGlobalSettings(gs); err != nil {
+			return revoked, err
+		}
 	}
-	return nil
+	err = a.sweepImages()
+	if serr := a.store.Scrub(); serr != nil {
+		a.logWarning(fmt.Sprintf("scrub database: %v", serr))
+	}
+	if err != nil {
+		return revoked, fmt.Errorf("account removed, but cached images remain: %w", err)
+	}
+	return revoked, nil
+}
+
+// HasAccount reports whether the account is stored.
+func (a *App) HasAccount(accountID string) bool {
+	_, err := a.store.GetAccount(accountID)
+	return err == nil
 }
 
 // RefetchAccount discards an account's local mail and syncs it again from
@@ -518,11 +576,11 @@ func (a *App) SetAccountSettings(settings AccountSettingsItem) error {
 // GetGlobalSettings returns app-wide settings.
 func (a *App) GetGlobalSettings() (GlobalSettingsItem, error) {
 	if a.store == nil {
-		return GlobalSettingsItem{SyncFrequency: "15m"}, nil
+		return GlobalSettingsItem{SyncFrequency: "15m", ImageMode: ImagesSecure}, nil
 	}
 	gs, err := a.store.GetGlobalSettings()
 	if err != nil {
-		return GlobalSettingsItem{SyncFrequency: "15m"}, nil
+		return GlobalSettingsItem{SyncFrequency: "15m", ImageMode: ImagesSecure}, nil
 	}
 	if gs.DefaultAccountID != "" {
 		if _, err := a.store.GetAccount(gs.DefaultAccountID); err != nil {
@@ -532,6 +590,7 @@ func (a *App) GetGlobalSettings() (GlobalSettingsItem, error) {
 	return GlobalSettingsItem{
 		SyncFrequency:    gs.SyncFrequency,
 		DefaultAccountID: gs.DefaultAccountID,
+		ImageMode:        cmp.Or(gs.ImageMode, ImagesSecure),
 	}, nil
 }
 
@@ -540,9 +599,15 @@ func (a *App) SetGlobalSettings(settings GlobalSettingsItem) error {
 	if a.store == nil {
 		return fmt.Errorf("store not initialized")
 	}
+	switch settings.ImageMode {
+	case "", ImagesOff, ImagesSecure, ImagesAlways: // "" keeps the stored mode
+	default:
+		return fmt.Errorf("unknown image mode %q", settings.ImageMode)
+	}
 	return a.store.SetGlobalSettings(storage.GlobalSettings{
 		SyncFrequency:    settings.SyncFrequency,
 		DefaultAccountID: settings.DefaultAccountID,
+		ImageMode:        settings.ImageMode,
 	})
 }
 
@@ -664,7 +729,8 @@ func (a *App) GetThread(accountID, threadID string) ([]MessageItem, error) {
 }
 
 // fillReplyHeaders fetches the reply headers of a message synced before they
-// were stored, so replying to it still threads and honours Reply-To. It is
+// and recipients were stored, so replying to it still threads and honours
+// Reply-To, and the reader shows everyone it was sent to. It is
 // fail-soft: on any error the message is returned unchanged.
 func (a *App) fillReplyHeaders(m storage.Message) storage.Message {
 	if a.accountMgr() == nil {
@@ -685,8 +751,36 @@ func (a *App) fillReplyHeaders(m storage.Message) storage.Message {
 		return m
 	}
 	m.ReplyTo, m.References, m.InReplyTo, m.HeadersKnown = meta.ReplyTo, meta.References, meta.InReplyTo, true
-	_ = a.store.UpsertMessage(m)
+	m.ToAddr, m.CcAddr, m.BccAddr, m.RecipientsKnown = meta.To, meta.Cc, meta.Bcc, true
+	_ = a.store.SetMessageHeaders(m)
 	return m
+}
+
+// GetMessageHeaders returns a stored message without fetching its body, first
+// refetching recipient and reply headers that are missing from the store.
+func (a *App) GetMessageHeaders(accountID, messageID string) (MessageItem, error) {
+	if a.store == nil {
+		return MessageItem{}, fmt.Errorf("store not initialised")
+	}
+	m, err := a.store.GetMessage(accountID, messageID)
+	if err != nil {
+		return MessageItem{}, err
+	}
+	if !m.HeadersKnown || !m.RecipientsKnown {
+		fill := a.fillReplyHeaders
+		if a.fillHeaders != nil {
+			fill = a.fillHeaders
+		}
+		m = fill(m)
+	}
+	item := messageToItem(m)
+	item.Body = ""
+	if m.HasAttachments {
+		if atts, err := a.store.GetAttachmentsMeta(accountID, messageID); err == nil {
+			item.Attachments = attachmentsToItems(atts)
+		}
+	}
+	return item, nil
 }
 
 // GetMessage returns a single message, lazily fetching the body from Gmail if not cached.
@@ -834,7 +928,12 @@ func (a *App) OpenDraft(accountID, messageID string) (OutboundMsg, error) {
 	}
 	out := draftOutbound(m, "", inReplyTo)
 	out.References = references
+	body, inlined := a.InlineCIDImages(accountID, messageID, m.Body)
+	out.Body, m.Body = body, body
 	for _, at := range m.Attachments {
+		if inlined[at.AttachmentID] {
+			continue
+		}
 		d, err := a.GetAttachmentData(accountID, messageID, at.AttachmentID)
 		if err != nil {
 			a.addAPIError(fmt.Sprintf("draft attachment %s: %v", at.Name, err))
@@ -1428,7 +1527,11 @@ func (a *App) GetLabelUnreadCounts(accountID string) (map[string]int, error) {
 
 // gmailClient returns an authenticated gmail.Client for the given account ID.
 func (a *App) gmailClient(accountID string) (*gmail.Client, error) {
-	httpClient, err := a.accountMgr().GetClient(a.ctx, accountID)
+	mgr := a.accountMgr()
+	if mgr == nil { // e.g. accounts in the database but no credentials.json
+		return nil, fmt.Errorf("no accounts configured")
+	}
+	httpClient, err := mgr.GetClient(a.ctx, accountID)
 	if err != nil {
 		return nil, err
 	}

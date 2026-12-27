@@ -51,7 +51,8 @@ func newOAuthFlow(cfg *oauth2.Config) (*oauthFlow, error) {
 		cfg:         cfg,
 		listener:    listener,
 		redirectURL: redirectURL,
-		authURL:     cfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.ApprovalForce),
+		// select_account shows the account chooser, so a second account can be added.
+		authURL:     cfg.AuthCodeURL(state, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent select_account")),
 		codeCh:      make(chan string, 1),
 		serverErrCh: make(chan error, 1),
 	}, nil

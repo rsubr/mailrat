@@ -63,7 +63,62 @@ func (s *Store) ListAccounts() ([]Account, error) {
 func (s *Store) DeleteAccount(id string) error {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM accounts WHERE id = ?`, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	for _, q := range []string{
+		`DELETE FROM pending_ops WHERE account_id = ?`, // has no foreign key
+		`DELETE FROM accounts WHERE id = ?`,            // cascades to the rest
+	} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// Scrub removes the traces deleted rows leave in the search index, free pages
+// and write-ahead log.
+func (s *Store) Scrub() error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	for _, q := range []string{
+		`INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')`,
+		`VACUUM`,
+		`PRAGMA wal_checkpoint(TRUNCATE)`,
+	} {
+		if _, err := s.db.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// EachMessageBody calls fn with every stored message body.
+func (s *Store) EachMessageBody(fn func(body string)) error {
+	rows, err := s.db.Query(`SELECT body FROM messages WHERE body != ''`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var body string
+		if err := rows.Scan(&body); err != nil {
+			return err
+		}
+		fn(body)
+	}
+	return rows.Err()
+}
+
+// UpdateToken stores a refreshed token. It never creates the account, which may
+// have been deleted meanwhile.
+func (s *Store) UpdateToken(accountID, tokenJSON string) error {
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	_, err := s.db.Exec(`UPDATE accounts SET token_json = ? WHERE id = ?`, tokenJSON, accountID)
 	return err
 }
 
