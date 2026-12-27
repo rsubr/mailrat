@@ -26,7 +26,7 @@ func testXvfb(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Skip(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+	t.Cleanup(func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() })
 	for range 100 {
 		if _, err := os.Stat("/tmp/.X11-unix/X97"); err == nil {
 			t.Setenv("DISPLAY", ":97")

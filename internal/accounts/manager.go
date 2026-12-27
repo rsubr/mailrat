@@ -143,11 +143,7 @@ func (s *savingTokenSource) Token() (*oauth2.Token, error) {
 	}
 	tokenJSON, err := tokenToJSON(token)
 	if err == nil {
-		acc, aerr := s.store.GetAccount(s.accountID)
-		if aerr == nil {
-			acc.TokenJSON = tokenJSON
-			_ = s.store.UpsertAccount(acc)
-		}
+		_ = s.store.UpdateToken(s.accountID, tokenJSON)
 	}
 	return token, nil
 }

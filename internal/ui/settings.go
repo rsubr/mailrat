@@ -106,6 +106,7 @@ func (u *UI) accountsTab() fyne.CanvasObject {
 						u.showErrorIn(u.settingsWin, err)
 						return
 					}
+					cleanAttachTemp() // opened copies of its attachments
 					if u.activeAccount == a.ID {
 						u.activeAccount = unified
 					}

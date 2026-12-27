@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -34,6 +35,27 @@ var allowedStyleProps = map[string]bool{
 	// Layout props Gmail's own compose emits for lists and quotes.
 	"margin": true, "margin-left": true, "margin-top": true, "margin-bottom": true,
 	"padding-left": true, "border-left": true,
+	// Table and image layout, so quoted mail keeps its shape.
+	"width": true, "height": true, "max-width": true, "padding": true, "padding-top": true,
+	"padding-bottom": true, "padding-right": true, "border": true, "border-top": true,
+	"border-bottom": true, "border-right": true, "border-collapse": true, "vertical-align": true,
+}
+
+// sizeAttrs are the presentational attributes kept on tables, cells and images.
+// Their values must match sizeValue.
+var sizeAttrs = map[string]bool{
+	"width": true, "height": true, "align": true, "valign": true, "cellpadding": true,
+	"cellspacing": true, "border": true, "bgcolor": true, "colspan": true, "rowspan": true,
+}
+
+var sizeValue = regexp.MustCompile(`^#?[0-9A-Za-z]{1,20}%?$`)
+
+func takesSizeAttrs(a atom.Atom) bool {
+	switch a {
+	case atom.Table, atom.Thead, atom.Tbody, atom.Tfoot, atom.Tr, atom.Td, atom.Th, atom.Col, atom.Colgroup, atom.Img:
+		return true
+	}
+	return false
 }
 
 // SanitizeHTML returns html reduced to a strict allowlist of tags, attributes,
@@ -120,6 +142,10 @@ func sanitizeAttrs(n *html.Node) []html.Attribute {
 		case "style":
 			if s := sanitizeStyle(val); s != "" {
 				out = append(out, html.Attribute{Key: key, Val: s})
+			}
+		default:
+			if sizeAttrs[key] && takesSizeAttrs(n.DataAtom) && sizeValue.MatchString(val) {
+				out = append(out, html.Attribute{Key: key, Val: val})
 			}
 		}
 	}

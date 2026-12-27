@@ -65,10 +65,11 @@ func (m *Manager) syncMeta(accountID string, meta gmail.MessageMeta) storage.Syn
 		CcAddr:    meta.Cc,
 		BccAddr:   meta.Bcc,
 		ReplyTo:   meta.ReplyTo, References: meta.References, InReplyTo: meta.InReplyTo, HeadersKnown: true,
-		Snippet:      meta.Snippet,
-		InternalDate: meta.InternalDate,
-		IsUnread:     meta.IsUnread,
-		CacheState:   storage.CacheMetadataOnly,
+		RecipientsKnown: true,
+		Snippet:         meta.Snippet,
+		InternalDate:    meta.InternalDate,
+		IsUnread:        meta.IsUnread,
+		CacheState:      storage.CacheMetadataOnly,
 	}
 	keepLabels := false
 	if m.isHeld(accountID, meta.ThreadID) {
@@ -165,6 +166,7 @@ func storeAttachments(in []gmail.Attachment) []storage.Attachment {
 			Size:         a.Size,
 			AttachmentID: a.AttachmentID,
 			Data:         a.InlineData,
+			ContentID:    a.ContentID,
 		}
 	}
 	return atts

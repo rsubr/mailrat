@@ -80,8 +80,5 @@ When the user asks for a new release, run these steps in order. Stop and report 
    - Bugfix or minor release: bump Z.
    - Large feature release: bump Y and reset Z to 0.
    - If an X bump seems implied, ask the user first.
-6. Wait for the tag-triggered workflow (`.github/workflows/build-macos.yml`: build, release, update-tap) to finish: `gh run list` / `gh run watch`. If any job fails, report and stop. Delete nothing.
-7. Only after CI succeeds, delete OLD release artefacts, never the new release's:
-   - Run `gh release delete <old-tag> --yes` for each old GitHub release. NEVER pass `--cleanup-tag`. Alternatively `gh release delete-asset <tag> <asset>` removes only the assets.
-   - Never delete git tags. Verify with `git ls-remote --tags origin` that all old tags and the new tag remain.
-   - The Homebrew cask in `rsubr/homebrew-mailrat` points at the newest release only, so deleting older releases is safe.
+6. Wait for the tag-triggered workflow (`.github/workflows/build.yml`: build, release) to finish: `gh run list` / `gh run watch`. If any job fails, report and stop. Delete nothing.
+7. IMPORTANT: do NOT delete old releases or their assets, and never delete git tags. Releases now ship only Linux `mailrat-web`; the Homebrew cask in `rsubr/homebrew-mailrat` still downloads the assets of the last macOS release, so deleting it breaks `brew install`.

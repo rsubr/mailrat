@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mailrat/mailrat/internal/desktop"
 	"github.com/mailrat/mailrat/internal/mail"
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
@@ -453,7 +454,7 @@ func sigHTML(paras []wyParagraph) string {
 const (
 	gmailListStyle  = "margin-top:0;margin-bottom:0"
 	gmailItemStyle  = "margin-left:15px"
-	gmailQuoteStyle = "margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex"
+	gmailQuoteStyle = desktop.GmailQuoteStyle
 )
 
 // parasHTML renders consecutive paragraphs, grouping lists and quotes.

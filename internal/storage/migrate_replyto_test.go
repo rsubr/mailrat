@@ -86,3 +86,26 @@ func TestUpsertReplyHeaders(t *testing.T) {
 		t.Fatalf("%+v", m)
 	}
 }
+
+func TestSetMessageHeaders(t *testing.T) {
+	s, err := storage.Open(oldDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	m, _ := s.GetMessage("a1", "m1")
+	if m.RecipientsKnown {
+		t.Fatal("old rows must be refetched")
+	}
+	m.ToAddr, m.CcAddr = "me@x.com", "bob@x.com"
+	if err := s.SetMessageHeaders(m); err != nil {
+		t.Fatal(err)
+	}
+	// a later upsert that knows nothing about recipients keeps both
+	if err := s.UpsertMessage(storage.Message{ID: "m1", ThreadID: "t1", AccountID: "a1", CacheState: storage.CacheMetadataOnly}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ = s.GetMessage("a1", "m1"); !m.RecipientsKnown || m.CcAddr != "bob@x.com" || m.Body != "hello" {
+		t.Fatalf("%+v", m)
+	}
+}

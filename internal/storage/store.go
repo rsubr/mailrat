@@ -95,6 +95,7 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE messages ADD COLUMN reply_to TEXT`,
 		`ALTER TABLE messages ADD COLUMN references_hdr TEXT`,
 		`ALTER TABLE messages ADD COLUMN in_reply_to TEXT`,
+		`ALTER TABLE messages ADD COLUMN recipients_known INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE labels ADD COLUMN text_color TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE labels ADD COLUMN background_color TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE accounts ADD COLUMN photo_url TEXT NOT NULL DEFAULT ''`,
@@ -111,7 +112,9 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE sync_config DROP COLUMN fetch_attachments`,
 		`ALTER TABLE account_settings DROP COLUMN fetch_attachments`,
 		// Repair rows stored before UpsertAttachments set the flag.
-		`UPDATE messages SET has_attachments = 1 WHERE has_attachments = 0 AND EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id AND a.account_id = messages.account_id)`,
+		`UPDATE messages SET has_attachments = 1 WHERE has_attachments = 0 AND EXISTS (SELECT 1 FROM attachments a WHERE a.message_id = messages.id AND a.account_id = messages.account_id AND a.name != '')`,
+		`ALTER TABLE attachments ADD COLUMN content_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE messages ADD COLUMN images_prefetched INTEGER NOT NULL DEFAULT 0`,
 	}
 	for _, m := range migrations {
 		db.Exec(m) //nolint:errcheck — column-already-exists errors are fine

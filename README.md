@@ -32,7 +32,15 @@ A native Gmail desktop client built with Go and Fyne. Go owns all state, SQLite 
 
 ## Install and run
 
-Homebrew (macOS, Apple silicon):
+Linux (x64 and arm64): releases carry the [web UI](#web-ui) as a static binary, `mailrat-web-linux-amd64.tar.gz` or `mailrat-web-linux-arm64.tar.gz`, each with a `.sha256`:
+
+```bash
+sha256sum -c mailrat-web-linux-amd64.tar.gz.sha256
+tar -xzf mailrat-web-linux-amd64.tar.gz
+./mailrat-web
+```
+
+Homebrew (macOS, Apple silicon). macOS builds are paused, so the cask stays at the last macOS release:
 
 ```bash
 brew tap rsubr/mailrat
@@ -87,7 +95,7 @@ Fyne needs cgo, so build natively on the target OS (no Linux to macOS cross-comp
 ./build.sh app    # ./MailRat.app bundle (macOS; installs the Fyne packager if missing)
 ```
 
-CI (`.github/workflows/build-macos.yml`) builds an Apple-silicon `.app` on PRs to `main` and on `v*` tags. A tag on `main` publishes `mailrat-macos-arm64.zip` (plus `.sha256`) as a GitHub release and updates the Homebrew cask in [rsubr/homebrew-mailrat](https://github.com/rsubr/homebrew-mailrat) (needs repo secret `HOMEBREW_TAP_DEPLOY_KEY`). Intel builds are not produced.
+CI (`.github/workflows/build.yml`) tests and builds `mailrat-web` for Linux amd64 and arm64 on PRs to `main` and on `v*` tags. A tag on `main` publishes both archives and their checksums as a GitHub release. It does not build the desktop app; macOS builds and Homebrew updates are paused.
 
 #### Signing in
 
@@ -99,6 +107,57 @@ Messages render as styled text (links, lists, quotes, headings, bold/italic) in 
 
 ---
 
+## Web UI
+
+`cmd/mailrat-web` serves the same mail backend to a browser. Building it needs Go and Node, but no cgo.
+
+```bash
+./build.sh web                                   # ./mailrat-web, UI embedded
+./build.sh release                               # dist/: static Linux amd64 + arm64 archives
+./mailrat-web --addr 100.122.132.2:9000          # one specific IP; default 127.0.0.1:9000
+```
+
+Flags: `--addr`, `--data-dir`, `--allow-host <name>` (extra host name the browser may use, such as a MagicDNS name), `--reset-token` (new access token, signs out every browser).
+
+**Images.** The browser never contacts image hosts: `mailrat-web` fetches remote images itself, looking like Gmail's image proxy, and serves them from its own address. *Settings → General → Image loading* offers *Do not load images*, *Secure loading* (default: https only, tracking parameters removed) and *Always load external images*. New mail is fetched as it syncs. An image that is not loaded shows a placeholder of its size; click it to load that image through the server (secure rules unless *Always*). Spam and Trash show blocked placeholders and are never fetched. Senders still see the server's IP address.
+
+The server holds full access to your mail and itself speaks plain HTTP, so bind it only to loopback or a VPN address such as Tailscale. Open `http://<addr>/#token=<token>`; the token is created on first run in `~/.mailrat/web-token`.
+
+To add an account: import `credentials.json` if asked, choose **Add Account…**, approve in the Google tab, then paste the address of the page that fails to load (`http://127.0.0.1:...`) back into the dialog.
+
+### Install as an app (PWA)
+
+Chrome and Edge install only from HTTPS (or `localhost`). On a Tailscale host, with Serve and HTTPS certificates enabled for the tailnet, this stays tailnet-only (never use `funnel`) and persists across reboots:
+
+```bash
+sudo tailscale serve --bg http://100.122.132.2:9000    # https://<host>.<tailnet>.ts.net
+systemctl --user edit mailrat-web                       # allow that host name:
+#   [Service]
+#   ExecStart=
+#   ExecStart=%h/.local/bin/mailrat-web --addr 100.122.132.2:9000 --allow-host <host>.<tailnet>.ts.net
+systemctl --user restart mailrat-web
+```
+
+Open the HTTPS address, sign in with the token, then use *Install mailrat* in the address bar (Chrome, Edge) or *File → Add to Dock* (Safari). The session lasts 30 days from the last app start. Accounts and settings live on the server; the light/dark choice is kept per browser address. There is no offline mode and no service worker.
+
+### Run as a systemd user service
+
+The unit in `scripts/web/mailrat-web.service` binds `100.122.132.2:9000`; edit `ExecStart` for another host.
+
+```bash
+install -D -m 755 mailrat-web ~/.local/bin/mailrat-web
+install -D -m 644 scripts/web/mailrat-web.service ~/.config/systemd/user/mailrat-web.service
+loginctl enable-linger                           # keep running after logout
+systemctl --user daemon-reload
+systemctl --user enable --now mailrat-web
+
+systemctl --user stop mailrat-web                # stop
+systemctl --user restart mailrat-web             # after installing a new binary
+journalctl --user -u mailrat-web -f              # logs
+```
+
+---
+
 ## Data directory
 
 All data lives in `~/.mailrat/`:
@@ -107,6 +166,8 @@ All data lives in `~/.mailrat/`:
 |---|---|
 | `credentials.json` | Google OAuth client credentials (you supply this) |
 | `mailrat.db` | SQLite database — all mail, contacts, and tokens |
+| `web-token` | Web UI access token (`mailrat-web` only) |
+| `imagecache/` | Cached remote images, at most 256 MB (`mailrat-web` only) |
 
 The database uses WAL mode and stores:
 

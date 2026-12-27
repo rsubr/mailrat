@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/mailrat/mailrat/internal/gmail"
 	"github.com/mailrat/mailrat/internal/storage"
@@ -43,9 +44,13 @@ func (s *InboxService) GetMessage(ctx context.Context, accountID, messageID stri
 		}
 		msg.Body = full.Body
 		msg.CacheState = storage.CacheBodyCached
-		msg.HasAttachments = len(full.Attachments) > 0
+		msg.HasAttachments = slices.ContainsFunc(full.Attachments, func(a gmail.Attachment) bool { return a.Name != "" })
 		if full.MessageID != "" {
 			msg.MessageID = full.MessageID
+		}
+		msg.RecipientsKnown = true
+		if full.To != "" {
+			msg.ToAddr = full.To
 		}
 		if full.Cc != "" {
 			msg.CcAddr = full.Cc
@@ -55,7 +60,7 @@ func (s *InboxService) GetMessage(ctx context.Context, accountID, messageID stri
 		}
 		msg.ReplyTo, msg.References, msg.InReplyTo, msg.HeadersKnown = full.ReplyTo, full.References, full.InReplyTo, true
 		_ = s.store.UpsertMessage(msg)
-		if msg.HasAttachments {
+		if len(full.Attachments) > 0 {
 			atts := make([]storage.Attachment, len(full.Attachments))
 			for i, a := range full.Attachments {
 				// Bytes of large attachments are not downloaded here: that
@@ -67,6 +72,7 @@ func (s *InboxService) GetMessage(ctx context.Context, accountID, messageID stri
 					Size:         a.Size,
 					AttachmentID: a.AttachmentID,
 					Data:         a.InlineData,
+					ContentID:    a.ContentID,
 				}
 			}
 			_ = s.store.UpsertAttachments(accountID, messageID, atts)
