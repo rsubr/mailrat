@@ -172,6 +172,44 @@ func TestAllowedHosts(t *testing.T) {
 	}
 }
 
+func TestBehindProxy(t *testing.T) {
+	failureDelay = 0
+	dir := t.TempDir()
+	t.Setenv("MAILRAT_DATA_DIR", dir)
+	s, err := New(desktop.NewApp(), Options{Addr: "0.0.0.0:9000", ListenAny: true, PublicURL: "https://mail.example.com/", DataDir: dir, Token: testToken})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, c := range []struct {
+		host, origin string
+		status       int
+	}{
+		{"mail.example.com", "https://mail.example.com", 200},
+		{"mail.example.com", "https://evil.example.org", 403},
+		{"evil.example.org", "https://evil.example.org", 403},
+		{"127.0.0.1:9000", "http://127.0.0.1:9000", 200},
+	} {
+		r := httptest.NewRequest("POST", "/api/session", strings.NewReader(`{"token":"`+testToken+`"}`))
+		r.Host = c.host
+		r.Header.Set("Origin", c.origin)
+		r.Header.Set("X-Mailrat", "1")
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, r)
+		if w.Code != c.status {
+			t.Errorf("%s from %s: %d", c.host, c.origin, w.Code)
+		}
+		if w.Code == 200 && !w.Result().Cookies()[0].Secure {
+			t.Error("cookie is not Secure")
+		}
+	}
+	for _, u := range []string{"mail.example.com", "ftp://mail.example.com", "https://mail.example.com/path"} {
+		if _, err := ParsePublicURL(u); err == nil {
+			t.Errorf("%q accepted", u)
+		}
+	}
+}
+
 func TestToken(t *testing.T) {
 	dir := t.TempDir()
 	a, err := LoadToken(dir, false)

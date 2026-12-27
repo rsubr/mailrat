@@ -2,11 +2,14 @@
 Description=mailrat web UI
 After=network-online.target
 Wants=network-online.target
-# Keep retrying: the bind fails until Tailscale is up.
+# Keep retrying: binding a VPN address fails until the VPN is up.
 StartLimitIntervalSec=0
 
 [Service]
-ExecStart=%h/.local/bin/mailrat-web --addr 100.122.132.2:9000
+# Listens on 127.0.0.1:9000. For another address, "systemctl --user edit mailrat-web":
+#   [Service]
+#   Environment=MAILRAT_ADDR=<vpn-ip>:9000
+ExecStart=%h/.local/bin/mailrat-web
 # stdout only carries the access link; keep the token out of the journal.
 StandardOutput=null
 Restart=on-failure

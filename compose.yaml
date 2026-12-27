@@ -1,0 +1,60 @@
+# mailrat behind an existing Traefik. Copy .env.example to .env, then:
+#   docker compose up -d --build
+# See docs/docker.md.
+name: mailrat
+
+services:
+  mailrat:
+    build:
+      context: .
+      args:
+        VERSION: ${MAILRAT_VERSION:-dev}
+    image: mailrat-web:${MAILRAT_VERSION:-dev}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:size=128m,mode=1777,noexec,nosuid,nodev
+    volumes:
+      - data:/data
+    environment:
+      MAILRAT_PUBLIC_URL: https://${MAILRAT_DOMAIN:?set MAILRAT_DOMAIN in .env}
+      TZ: ${TZ:-UTC}
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2
+    pids_limit: 200
+    restart: unless-stopped
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "/mailrat-web", "health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    # No "ports": only Traefik reaches the server, over this network.
+    networks: [proxy]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: ${TRAEFIK_NETWORK:-traefik}
+      traefik.http.routers.mailrat.rule: Host(`${MAILRAT_DOMAIN}`)
+      traefik.http.routers.mailrat.entrypoints: ${TRAEFIK_ENTRYPOINT:-websecure}
+      traefik.http.routers.mailrat.tls.certresolver: ${TRAEFIK_CERTRESOLVER:-letsencrypt}
+      traefik.http.routers.mailrat.middlewares: mailrat-hsts
+      traefik.http.middlewares.mailrat-hsts.headers.stsSeconds: "31536000"
+      traefik.http.services.mailrat.loadbalancer.server.port: "9000"
+
+volumes:
+  data:
+
+networks:
+  proxy:
+    external: true
+    name: ${TRAEFIK_NETWORK:-traefik}
