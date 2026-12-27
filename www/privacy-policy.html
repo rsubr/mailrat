@@ -61,14 +61,14 @@
 
 <header>
   <h1>Privacy Policy</h1>
-  <p>mailrat &mdash; Native Gmail Desktop Client</p>
+  <p>mailrat &mdash; Self-Hosted Gmail Web Client</p>
 </header>
 
 <main>
 
   <div class="effective-date">
     <strong>Effective date:</strong> 26 April 2025 &nbsp;&bull;&nbsp;
-    <strong>Last updated:</strong> 26 April 2025
+    <strong>Last updated:</strong> 28 December 2026
   </div>
 
   <section>
@@ -107,6 +107,12 @@
         Google address book, used for address autocomplete when composing email. Accessed
         using the scope <code>https://www.googleapis.com/auth/contacts</code>.
       </li>
+      <li>
+        <strong>Basic profile</strong> &mdash; your email address, name and profile picture
+        address, used to identify each connected account. Accessed using the scopes
+        <code>https://www.googleapis.com/auth/userinfo.email</code> and
+        <code>https://www.googleapis.com/auth/userinfo.profile</code>.
+      </li>
     </ul>
     <p>
       No other Google account data (such as Calendar, Drive, or Photos) is accessed or requested.
@@ -120,11 +126,11 @@
     </p>
     <ul>
       <li>Display your inbox, threads, and messages in the mailrat interface</li>
-      <li>Cache messages locally in SQLite so the application works offline</li>
+      <li>Cache messages in SQLite on the machine running the Application</li>
       <li>Apply Gmail labels, mark messages read or unread, and move messages to Trash</li>
       <li>Compose and send email, including replies and forwards, on your behalf</li>
-      <li>Provide address autocomplete from your Google Contacts when composing</li>
-      <li>Sync new messages and history changes from Gmail on demand</li>
+      <li>Show and manage your Google Contacts, and provide address autocomplete when composing</li>
+      <li>Sync new messages and history changes from Gmail, periodically and on demand</li>
     </ul>
     <p>
       Your data is <strong>not</strong> used for advertising, analytics, profiling,
@@ -136,37 +142,43 @@
   <section>
     <h2>4. Data Storage and Retention</h2>
     <p>
-      The Application stores the following data locally on the machine where it is run:
+      The Application is a web server that you run. It stores the following, unencrypted, in
+      its data directory (<code>~/.mailrat/</code> by default, or a Docker volume) on the
+      machine where it runs:
     </p>
     <ul>
       <li>
-        <strong>OAuth tokens</strong> &mdash; an access token and refresh token issued by
-        Google are stored in a local credentials file on the host machine. These tokens are
-        used solely to authenticate requests to Google APIs on your behalf.
+        <strong>OAuth tokens</strong> &mdash; the access and refresh tokens issued by Google
+        are stored in the SQLite database (<code>mailrat.db</code>). They are used solely to
+        authenticate requests to Google on your behalf. Your OAuth client file
+        (<code>credentials.json</code>) is stored next to it.
       </li>
       <li>
-        <strong>Email cache</strong> &mdash; message metadata, bodies, and attachment
-        binaries are cached in a local SQLite database (<code>~/.mailrat/</code>) to enable
-        fast, offline-capable access. This data is a local mirror of data already held by
-        Google and remains under your control.
+        <strong>Email cache</strong> &mdash; message metadata, bodies, drafts and attachments
+        are cached in the same database. Files you attach while composing are held in the
+        <code>uploads/</code> folder until sent or discarded, or until removed by later clean-up.
       </li>
       <li>
-        <strong>Contacts cache</strong> &mdash; contact names and email addresses are cached
-        locally in the same SQLite database for address autocomplete.
+        <strong>Contacts cache</strong> &mdash; contacts are cached in the same database.
+      </li>
+      <li>
+        <strong>Image cache</strong> &mdash; remote images from your mail are cached in the
+        <code>imagecache/</code> folder, up to 256&nbsp;MB, least recently used first to go.
+      </li>
+      <li>
+        <strong>Access token</strong> &mdash; a random secret (<code>web-token</code>) that
+        protects the web interface. Your browser keeps a sign-in cookie (30 days, renewed
+        with use) and your display preferences.
       </li>
     </ul>
     <p>
       No data is transmitted to any server operated by the Application's developer.
-      All network communication occurs directly between the host machine and Google API
-      endpoints.
     </p>
     <p>
-      OAuth tokens are retained until you revoke access via your
-      <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">
-        Google Account permissions page
-      </a>
-      or until the local credentials file is manually deleted. The SQLite cache can be
-      removed by deleting the <code>~/.mailrat/</code> directory.
+      Removing an account in the Application deletes its tokens, mail, contacts and cached
+      images from the data directory. It does not revoke the Google grant unless you choose
+      <em>Also revoke Google access</em>. Data otherwise remains until you delete the data
+      directory.
     </p>
   </section>
 
@@ -183,10 +195,22 @@
       <li>AI model training pipelines</li>
     </ul>
     <p>
-      Your data is never transmitted to any server other than Google's own API endpoints
-      (<code>gmail.googleapis.com</code>, <code>people.googleapis.com</code>).
-      The Application acts solely as a local client that reads and writes data directly
-      between your machine and Google.
+      The Application reads and writes your data directly between your machine and Google's
+      own endpoints. Mail you send is delivered by Gmail to the recipients you choose. Your
+      browser receives your data from the server you run.
+    </p>
+    <p>
+      <strong>Remote images.</strong> To display images in your mail, the server (not your
+      browser) requests them from the third-party hosts named in the messages. Those hosts see
+      the server's IP address and the image address requested, which the sender may have made
+      unique to you or to the message. By default only HTTPS is used and known tracking
+      parameters and your addresses are removed; this removal is best effort. Images of new
+      mail are fetched as it syncs, and images in Spam and Trash are never fetched. In
+      <em>Settings</em> you can turn image loading off, so that nothing is fetched unless you
+      ask, or allow the original address, including tracking parameters and plain HTTP.
+    </p>
+    <p>
+      Links you click in a message are opened by your browser as usual.
     </p>
   </section>
 
@@ -212,8 +236,9 @@
       </li>
       <li>
         Google user data is not transferred to third parties except as necessary to
-        provide the Application's functionality (i.e. communicating directly with
-        Google's own API endpoints), and only with your explicit authorisation.
+        provide the Application's functionality (communicating with Google's own API
+        endpoints, delivering mail you send, and requesting the images your mail refers
+        to as described above), and only with your explicit authorisation.
       </li>
       <li>
         Humans do not read your Google user data unless you explicitly share it or
@@ -225,12 +250,11 @@
   <section>
     <h2>7. Security</h2>
     <p>
-      OAuth credentials and the local email cache are stored on the host machine under
-      <code>~/.mailrat/</code>. These files are never transmitted to any remote server
-      operated by the Application's developer. Access to the host machine and the
-      security of these files is the responsibility of the operator. We recommend
-      ensuring appropriate file system permissions are set on the <code>~/.mailrat/</code>
-      directory so that only your user account can read its contents.
+      OAuth credentials, tokens and the local email cache are stored unencrypted in the data
+      directory and are never transmitted to any server operated by the Application's
+      developer. The web interface requires the access token, but speaks plain HTTP: use it
+      only over the same machine, a VPN, or behind an HTTPS proxy. Securing the host machine,
+      its network and these files is the responsibility of the operator.
     </p>
   </section>
 
@@ -244,12 +268,14 @@
         <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">
           myaccount.google.com/permissions
         </a>.
-        Revoking access immediately invalidates all stored OAuth tokens.
+        Revoking access invalidates the stored OAuth tokens. You can also tick
+        <em>Also revoke Google access</em> when removing an account. Revocation applies to
+        every device or app using the same Google client for that account.
       </li>
       <li>
-        <strong>Delete local data</strong> &mdash; remove the <code>~/.mailrat/</code>
-        directory from the host machine to delete all locally stored credentials and
-        cached email data.
+        <strong>Delete local data</strong> &mdash; remove an account in the Application, or
+        delete the data directory (or Docker volume) to remove all stored credentials and
+        cached data. Backups you made are not affected.
       </li>
       <li>
         <strong>Request information</strong> &mdash; contact us at the address below to

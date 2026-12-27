@@ -230,12 +230,8 @@ func buildMessage(msg OutboundMessage) (string, error) {
 	writeBody(&b, msg.Body, images)
 	used := map[string]bool{}
 	for _, a := range msg.Attachments {
-		data, err := readAttachment(a)
-		if err != nil {
-			return "", err
-		}
 		name := uniqueName(used, attachmentName(a))
-		writeAttachment(&b, mixed, name, attachmentType(a, name, data), data)
+		writeAttachment(&b, mixed, name, attachmentType(a, name, a.Data), a.Data)
 	}
 	b.WriteString("--" + mixed + "--\r\n")
 	if b.Len() > MaxMessageBytes {

@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"path"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,8 @@ type Options struct {
 	AllowHosts []string // further Host header values to accept
 	DataDir    string
 	Token      string // access token, see LoadToken
+	ListenAny  bool   // permit an all-interfaces Addr, for containers
+	PublicURL  string // address browsers use behind a TLS proxy, such as https://mail.example.com
 }
 
 // Server is the web UI's HTTP handler.
@@ -50,6 +53,7 @@ type Server struct {
 	app     *desktop.App
 	token   string
 	hosts   map[string]bool
+	secure  bool // the public URL is https, so cookies are Secure
 	hub     *hub
 	uploads *uploads
 	handler http.Handler
@@ -75,11 +79,29 @@ func ValidateAddr(addr string) error {
 	return nil
 }
 
+// ParsePublicURL checks a public URL: http or https and a host, nothing else.
+func ParsePublicURL(s string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSuffix(s, "/"))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return nil, fmt.Errorf("public URL %q: give scheme and host only, such as https://mail.example.com", s)
+	}
+	return u, nil
+}
+
 // New builds the server and subscribes it to the app's events, so call it
 // before app.Start.
 func New(app *desktop.App, opts Options) (*Server, error) {
-	if err := ValidateAddr(opts.Addr); err != nil {
-		return nil, err
+	if !opts.ListenAny {
+		if err := ValidateAddr(opts.Addr); err != nil {
+			return nil, err
+		}
+	}
+	var public *url.URL
+	if opts.PublicURL != "" {
+		var err error
+		if public, err = ParsePublicURL(opts.PublicURL); err != nil {
+			return nil, err
+		}
 	}
 	if opts.Token == "" {
 		return nil, errors.New("no access token")
@@ -89,6 +111,11 @@ func New(app *desktop.App, opts Options) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{app: app, token: opts.Token, hosts: allowedHosts(opts.Addr, opts.AllowHosts), hub: newHub(), uploads: up}
+	if public != nil {
+		// Only the exact host: unlike --allow-host, the listening port is not added.
+		s.hosts[strings.ToLower(public.Host)] = true
+		s.secure = public.Scheme == "https"
+	}
 	s.images, err = imageproxy.New(filepath.Join(opts.DataDir, "imagecache"))
 	if err != nil {
 		return nil, err
@@ -141,8 +168,12 @@ func (s *Server) Close() {
 func allowedHosts(addr string, extra []string) map[string]bool {
 	host, port, _ := net.SplitHostPort(addr)
 	hosts := map[string]bool{strings.ToLower(addr): true}
-	if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
+	ip := net.ParseIP(host)
+	if host == "localhost" || ip != nil && ip.IsLoopback() {
 		hosts["localhost:"+port] = true
+	}
+	if ip != nil && ip.IsUnspecified() { // for the health check and a port published on loopback
+		hosts["localhost:"+port], hosts["127.0.0.1:"+port], hosts["[::1]:"+port] = true, true, true
 	}
 	for _, h := range extra {
 		h = strings.ToLower(strings.TrimSpace(h))

@@ -73,16 +73,16 @@ func (s *Server) authorised(r *http.Request) bool {
 	return err == nil && time.Now().Unix() < unix
 }
 
-func setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+func (s *Server) setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	// Secure only behind HTTPS (such as tailscale serve): the plain HTTP address
 	// inside the WireGuard tunnel keeps working.
-	secure := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+	secure := s.secure || r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: value, Path: "/", MaxAge: maxAge, HttpOnly: true, Secure: secure, SameSite: http.SameSiteStrictMode})
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request) {
 	payload := randomHex(16) + "." + strconv.FormatInt(time.Now().Add(sessionLifetime).Unix(), 10)
-	setCookie(w, r, payload+"."+s.sign(payload), int(sessionLifetime/time.Second))
+	s.setCookie(w, r, payload+"."+s.sign(payload), int(sessionLifetime/time.Second))
 }
 
 func (s *Server) routeSession(mux *http.ServeMux) {
@@ -93,7 +93,7 @@ func (s *Server) routeSession(mux *http.ServeMux) {
 		return nil, nil
 	})
 	handle(mux, "DELETE /api/session", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		setCookie(w, r, "", -1)
+		s.setCookie(w, r, "", -1)
 		return nil, nil
 	})
 	handle(mux, "POST /api/session", func(w http.ResponseWriter, r *http.Request) (any, error) {

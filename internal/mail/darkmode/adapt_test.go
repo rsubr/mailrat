@@ -117,25 +117,8 @@ func TestAdaptCases(t *testing.T) {
 		{name: "light logo on dark banner not chipped",
 			in:  `<table><tr><td bgcolor="#000033"><img src="https://x.test/logo.png" width="100"></td></tr></table>`,
 			not: []string{"padding"}},
-		{name: "image hint overrides",
-			in: `<img src="https://x.test/photo.jpg" width="600"><img src="https://x.test/white.png" width="50">`,
-			th: Theme{ImageHint: func(s string) ImageInfo {
-				if strings.HasSuffix(s, "photo.jpg") {
-					return ImageInfo{Known: true, HasAlpha: true, Dark: true}
-				}
-				return ImageInfo{Known: true, HasAlpha: true, Dark: false}
-			}},
-			check: func(t *testing.T, r Result) {
-				if r.Stats.ImagesChipped != 1 {
-					t.Errorf("chipped %d: %s", r.Stats.ImagesChipped, r.HTML)
-				}
-			}},
 		{name: "large text uses 3:1 but still passes",
 			in: `<div style="background:#fff"><h1 style="color:#888888">Big</h1><p style="color:#888888">small</p></div>`},
-		{name: "drop backgrounds mode",
-			in:  `<table bgcolor="#ffffff"><tr><td bgcolor="#0b3d91" style="color:#ffffff">x</td><td bgcolor="#f0f0f0" style="color:#000">y</td></tr></table>`,
-			th:  Theme{DropBackgrounds: true},
-			not: []string{"background-color", "bgcolor"}},
 		{name: "custom theme",
 			in: `<p style="color:#000">t</p>`,
 			th: Theme{Background: color.NRGBA{0, 0, 0, 255}, Foreground: color.NRGBA{200, 200, 200, 255}}},
@@ -189,26 +172,6 @@ func TestLimits(t *testing.T) {
 		if bad := verify(r.HTML); len(bad) > 0 {
 			t.Errorf("deep output unreadable: %v", bad[:1])
 		}
-	}
-}
-
-func TestEnsureContrastProperty(t *testing.T) {
-	rng := rand.New(rand.NewSource(1))
-	rc := func() color.NRGBA {
-		return color.NRGBA{uint8(rng.Intn(256)), uint8(rng.Intn(256)), uint8(rng.Intn(256)), 255}
-	}
-	for range 5000 {
-		fg, bg := rc(), rc()
-		for _, min := range []float64{3, 4.5} {
-			got := EnsureContrast(fg, bg, min)
-			if r := ContrastRatio(got, bg); r < min {
-				t.Fatalf("fg %v bg %v min %v -> %v ratio %.3f", fg, bg, min, got, r)
-			}
-		}
-	}
-	// unchanged when already fine
-	if got := EnsureContrast(color.White, color.Black, 4.5); got != (color.NRGBA{255, 255, 255, 255}) {
-		t.Errorf("changed passing colour: %v", got)
 	}
 }
 
@@ -266,9 +229,7 @@ func TestPropertyRandomPairs(t *testing.T) {
 			fmt.Fprintf(&b, `<div style="background:%s"><p style="color:%s">t%d <a href="https://x.test" style="color:%s">l</a></p></div>`,
 				form[rng.Intn(3)](bg), form[rng.Intn(3)](fg), j, form[rng.Intn(3)](fg))
 		}
-		for _, th := range []Theme{testTheme, {DropBackgrounds: true}} {
-			mustAdapt(t, b.String(), th)
-		}
+		mustAdapt(t, b.String(), testTheme)
 	}
 }
 

@@ -24,7 +24,7 @@ import (
 // It may be called from any goroutine.
 type EventHandler func(name string, data any)
 
-// App is the backend facade used by the native UI.
+// App is the backend facade behind the web server.
 type App struct {
 	ctx     context.Context
 	cancel  context.CancelFunc // stops sync and queue work on Shutdown
@@ -68,10 +68,7 @@ type App struct {
 	login       *accounts.Login
 	loginCancel context.CancelFunc
 
-	// NoBrowser stops BeginLogin from opening a browser on this machine; the
-	// caller shows the returned URL instead (web server).
-	NoBrowser bool
-	startErr  error
+	startErr error
 }
 
 // NewApp creates a new App instance.
@@ -319,9 +316,8 @@ func (a *App) setAccountMgr(m *accounts.Manager) (first bool) {
 	return first
 }
 
-// BeginLogin starts a Google sign-in: it opens the system browser and waits for
-// the redirect in the background. The returned URL lets the UI offer a copy
-// link if the browser did not open. Success emits "accounts:updated"; failure or
+// BeginLogin starts a Google sign-in and waits for the redirect in the
+// background. The returned URL is for the user to open. Success emits "accounts:updated"; failure or
 // cancellation emits "account:add:error" (cancellation carries no message).
 func (a *App) BeginLogin() (string, error) {
 	if a.accountMgr() == nil {
@@ -345,9 +341,6 @@ func (a *App) BeginLogin() (string, error) {
 	login.OnError = func(err error) { a.emitEvent("account:add:retry", err.Error()) }
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.login, a.loginCancel = login, cancel
-	if !a.NoBrowser && !login.OpenBrowser() && os.Getenv("MAILRAT_OAUTH_HEADLESS") == "1" {
-		a.handoffHeadlessLogin(ctx, login)
-	}
 	go func() {
 		_, err := login.Wait(ctx)
 		cancel()
@@ -369,53 +362,6 @@ func (a *App) BeginLogin() (string, error) {
 		}
 	}()
 	return login.AuthURL(), nil
-}
-
-// handoffHeadlessLogin (MAILRAT_OAUTH_HEADLESS=1) publishes the consent URL to
-// stdout and $DATA_DIR/oauth-url.txt, then completes the sign-in from a redirect
-// URL pasted into $DATA_DIR/oauth-redirect.txt.
-func (a *App) handoffHeadlessLogin(ctx context.Context, login *accounts.Login) {
-	dir, err := dataDir()
-	if err != nil {
-		return
-	}
-	fmt.Println("OAUTH_URL:", login.AuthURL())
-	urlFile := filepath.Join(dir, "oauth-url.txt")
-	_ = os.WriteFile(urlFile, []byte(login.AuthURL()+"\n"), 0600)
-	redirect := filepath.Join(dir, "oauth-redirect.txt")
-	_ = os.Remove(redirect) // a paste left over from an earlier run is not for this attempt
-	go func() {
-		defer os.Remove(urlFile)
-		lastBad := ""
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(time.Second):
-			}
-			b, err := os.ReadFile(redirect)
-			raw := strings.TrimSpace(string(b))
-			if err != nil || raw == "" {
-				continue
-			}
-			// A file still being written fails to parse; leave it and look again.
-			if err := login.Submit(raw); err != nil {
-				if raw != lastBad {
-					lastBad = raw
-					a.logWarning(fmt.Sprintf("oauth-redirect.txt: %v", err))
-				}
-				continue
-			}
-			_ = os.Remove(redirect)
-		}
-	}()
-}
-
-// OpenLoginBrowser re-opens the consent page for the sign-in in progress.
-func (a *App) OpenLoginBrowser() bool {
-	a.loginMu.Lock()
-	defer a.loginMu.Unlock()
-	return a.login != nil && a.login.OpenBrowser()
 }
 
 // SubmitLoginCode completes the sign-in in progress from a pasted redirect URL,
@@ -519,7 +465,7 @@ func (a *App) RefetchAccount(accountID string) error {
 	a.stopSyncPrefetch(accountID)
 	// The reset waits on syncMu (held for a whole sync, possibly another
 	// account's refetch) and on the queue drain, so it must not run on the
-	// caller's (UI) goroutine or the window freezes.
+	// caller's goroutine, or the request would hang that long.
 	go func() {
 		resume := func() {}
 		if a.queue != nil {

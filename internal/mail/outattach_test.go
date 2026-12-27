@@ -6,8 +6,6 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -64,17 +62,12 @@ func b64Decode(t *testing.T, s string) []byte {
 }
 
 func TestBuildAttachmentsStructure(t *testing.T) {
-	dir := t.TempDir()
-	diskData := bytes.Repeat([]byte("0123456789"), 500)
-	path := filepath.Join(dir, "report.pdf")
-	if err := os.WriteFile(path, diskData, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	pdfData := bytes.Repeat([]byte("0123456789"), 500)
 	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 100))
 	msg := OutboundMessage{
 		From: "a@x.com", To: "b@x.com", Subject: "s", Body: "<p>Hello</p>",
 		Attachments: []Attachment{
-			{Path: path},
+			{Filename: "report.pdf", Data: pdfData},
 			{Filename: "Résumé ü.txt", Data: []byte("héllo")},
 			{Filename: "pic", Data: png},
 			{Filename: "empty.bin"},
@@ -97,7 +90,7 @@ func TestBuildAttachmentsStructure(t *testing.T) {
 		data        []byte
 	}
 	for i, w := range []want{
-		{"report.pdf", "application/pdf", diskData},
+		{"report.pdf", "application/pdf", pdfData},
 		{"Résumé ü.txt", "text/plain", []byte("héllo")},
 		{"pic", "image/png", png},
 		{"empty.bin", "application/octet-stream", nil},
@@ -181,15 +174,6 @@ func TestAttachmentErrorsAndLimits(t *testing.T) {
 	base := OutboundMessage{From: "a@x.com", To: "b@x.com", Body: "x"}
 
 	m := base
-	m.Attachments = []Attachment{{Path: filepath.Join(t.TempDir(), "missing.txt")}}
-	if _, err := buildMessage(m); err == nil || !strings.Contains(err.Error(), "missing.txt") {
-		t.Errorf("missing file: %v", err)
-	}
-	m.Attachments = []Attachment{{Path: t.TempDir()}}
-	if _, err := buildMessage(m); err == nil {
-		t.Error("directory accepted")
-	}
-
 	big := make([]byte, 19<<20) // 19 MB -> ~25.3 MB encoded
 	m.Attachments = []Attachment{{Filename: "big.bin", Data: big}}
 	if _, err := buildMessage(m); err == nil || !strings.Contains(err.Error(), "25 MB") {
@@ -248,9 +232,5 @@ func TestDraftRoundTripWithAttachment(t *testing.T) {
 	_, parts := readParts(t, d.Content)
 	if len(parts) != 2 || !bytes.Equal(b64Decode(t, string(parts[1].body)), []byte("payload")) {
 		t.Fatalf("stored draft lacks attachment:\n%s", d.Content)
-	}
-	msg.Attachments = []Attachment{{Path: filepath.Join(t.TempDir(), "gone")}}
-	if err := SaveLocalDraft(s, "local-1", "a", msg); err == nil {
-		t.Error("unreadable attachment must fail the save")
 	}
 }

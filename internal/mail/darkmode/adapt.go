@@ -38,31 +38,11 @@ var (
 	ErrTooDeep  = errors.New("darkmode: input nested too deeply")
 )
 
-// ImageInfo is optional knowledge about an image, usually from decoded bytes.
-type ImageInfo struct {
-	Known    bool // false: unknown, fall back to the attribute heuristic
-	HasAlpha bool // image has transparent pixels
-	Dark     bool // opaque pixels are predominantly dark (mean luminance low)
-}
-
 // Theme describes the app's dark surface. Nil colours take defaults.
 type Theme struct {
 	Background color.Color // app dark surface; default #1e1e1e
 	Foreground color.Color // default text; default #f2f2f7
 	Accent     color.Color // links without an author colour; default #0a84ff
-	// DropBackgrounds removes every author background instead of darkening
-	// it, and treats the surface as the effective background everywhere.
-	// Use it when the renderer cannot paint block backgrounds (Fyne RichText).
-	DropBackgrounds bool
-	// KeepColors is the light-mode pass: <style> rules and legacy attributes
-	// are still inlined and every colour is rewritten as an opaque #rrggbb
-	// (backgrounds composited over their parents), but nothing is remapped or
-	// repaired. The renderer paints the backgrounds and does its own contrast
-	// guard. DropBackgrounds is ignored.
-	KeepColors bool
-	// ImageHint, if set, is asked about each <img src>; Known results replace
-	// the attribute heuristic.
-	ImageHint func(src string) ImageInfo
 }
 
 // Stats counts what Adapt changed.
@@ -404,22 +384,15 @@ func (a *adapter) element(n *html.Node, c ctx) ctx {
 	case bgk == kOK && bgc.A > 0:
 		comp := over(bgc, c.bgOrig)
 		nc.bgOrig = comp
-		if a.th.KeepColors {
-			nc.bgAd = comp
-			writes = append(writes, decl{prop: "background-color", val: hexOf(comp)})
-		} else if !a.th.DropBackgrounds {
-			nc.bgAd = a.mapBg(comp)
-			writes = append(writes, decl{prop: "background-color", val: hexOf(nc.bgAd)})
-		}
+		nc.bgAd = a.mapBg(comp)
+		writes = append(writes, decl{prop: "background-color", val: hexOf(nc.bgAd)})
 		a.st.BgRemapped++
 		if hasImg {
 			a.note("background-image replaced by solid colour")
 		}
 	case hasImg:
-		if !a.th.DropBackgrounds && !a.th.KeepColors {
-			nc.bgAd = a.surface
-			writes = append(writes, decl{prop: "background-color", val: hexOf(nc.bgAd)})
-		}
+		nc.bgAd = a.surface
+		writes = append(writes, decl{prop: "background-color", val: hexOf(nc.bgAd)})
 		a.st.BgRemapped++
 		a.note("background-image replaced by solid colour")
 	}
@@ -446,11 +419,6 @@ func (a *adapter) element(n *html.Node, c ctx) ctx {
 	}
 	var adFg color.NRGBA
 	switch {
-	case a.th.KeepColors:
-		adFg = c.fgAd
-		if declared != nil {
-			adFg = *declared
-		}
 	case src == nil:
 		adFg = ensure(a.fg, nc.bgAd, min+target)
 	default:
@@ -470,10 +438,6 @@ func (a *adapter) element(n *html.Node, c ctx) ctx {
 	// ---- borders
 	hadBorderColor := false
 	for _, d := range borders {
-		if a.th.KeepColors {
-			keep = append(keep, d)
-			continue
-		}
 		toks := splitTop(d.val)
 		for i, t := range toks {
 			if col, k := parseColor(t, false); k == kOK {
@@ -484,7 +448,7 @@ func (a *adapter) element(n *html.Node, c ctx) ctx {
 		}
 		keep = append(keep, decl{prop: d.prop, val: strings.Join(toks, " ")})
 	}
-	if !hadBorderColor && !a.th.KeepColors {
+	if !hadBorderColor {
 		switch {
 		case n.Data == "hr", n.Data == "table" && attrVal(n, "border") != "":
 			keep = append(keep, decl{prop: "border-color", val: hexOf(a.softBorder(nil, nc.bgAd))})
@@ -494,7 +458,7 @@ func (a *adapter) element(n *html.Node, c ctx) ctx {
 	}
 
 	// ---- images
-	if n.Data == "img" && !a.th.KeepColors && a.wantChip(n, c, keep) {
+	if n.Data == "img" && a.wantChip(n, c, keep) {
 		keep = append(keep, decl{prop: "background-color", val: "#ffffff"},
 			decl{prop: "padding", val: "4px"}, decl{prop: "border-radius", val: "6px"})
 		a.st.ImagesChipped++
@@ -540,11 +504,6 @@ func (a *adapter) wantChip(n *html.Node, c ctx, decls []decl) bool {
 		}
 	}
 	src := attrVal(n, "src")
-	if a.th.ImageHint != nil {
-		if h := a.th.ImageHint(src); h.Known {
-			return h.HasAlpha && h.Dark && toLCH(c.bgAd).L < 0.7
-		}
-	}
 	if toLCH(c.bgAd).L >= 0.7 || toLCH(c.bgOrig).L < lightBg {
 		return false
 	}

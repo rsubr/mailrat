@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ui, raiseWindow, modalOpen } from '../ui-state';
 
-/** An in-app, draggable, non-modal window standing in for a native window. */
+/** An in-app, draggable, non-modal window for compose, settings and contacts. */
 export function Window({ id, title, width, height, onClose, children, escCloses, offset = 0 }: {
   id: string; title: string; width: number; height: number; onClose: () => void; children: ReactNode; escCloses?: boolean; offset?: number;
 }) {

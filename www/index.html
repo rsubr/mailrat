@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>mailrat &mdash; Native Gmail Desktop Client</title>
+  <title>mailrat &mdash; Self-Hosted Gmail Web Client</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -66,7 +66,7 @@
 <header>
   <img src="mailrat-icon.png" alt="mailrat logo" />
   <h1>mailrat</h1>
-  <p>Native Gmail desktop client for power users</p>
+  <p>Self-hosted Gmail web client</p>
 </header>
 
 <nav>
@@ -81,10 +81,10 @@
     <span class="badge">Private Use Only</span>
     <h2>About This Application</h2>
     <p>
-      <strong>mailrat</strong> is a self-hosted, offline-first Gmail client. Its purpose is to
-      allow an authorised user to read, compose, send, and manage their Gmail messages and
-      Google Contacts through a native desktop application, terminal UI, HTTP web interface,
-      and command-line interface &mdash; all from a single Go binary backed by a local SQLite cache.
+      <strong>mailrat</strong> is a self-hosted Gmail web client. It allows an authorised user
+      to read, compose, send, and manage their Gmail messages and Google Contacts in a web
+      browser, served by a single program on a machine the user controls, backed by a local
+      SQLite cache.
     </p>
     <p>
       mailrat accesses your Gmail account and Google Contacts via the Google API solely to
@@ -105,7 +105,7 @@
       <li>Organises mail using Gmail labels (apply, remove, archive, trash)</li>
       <li>Syncs and searches your Google Contacts locally</li>
       <li>Supports multiple Gmail accounts in a unified inbox</li>
-      <li>Operates offline against the local cache when no network is available</li>
+      <li>Reads from the local cache, and queues changes made while Google is unreachable (the browser still needs the server)</li>
     </ul>
   </section>
 
@@ -130,7 +130,12 @@
       </li>
       <li>
         <code>https://www.googleapis.com/auth/contacts</code> &mdash;
-        Read and manage your Google Contacts for address autocomplete when composing.
+        Read and manage your Google Contacts, including address autocomplete when composing.
+      </li>
+      <li>
+        <code>https://www.googleapis.com/auth/userinfo.email</code> and
+        <code>https://www.googleapis.com/auth/userinfo.profile</code> &mdash;
+        Identify the signed-in account (email address, name and picture address).
       </li>
     </ul>
   </section>
@@ -138,9 +143,10 @@
   <section>
     <h2>Data &amp; Privacy</h2>
     <p>
-      All data (messages, contacts, OAuth credentials) is stored locally on the machine
-      running mailrat. No personal data is transmitted to or stored on any third-party server.
-      The application communicates exclusively with Google API endpoints on your behalf.
+      Messages, contacts and OAuth tokens are stored, unencrypted, on the machine running
+      mailrat. No data is sent to the developer. The server communicates with Google on your
+      behalf and, to show images in your mail, fetches them from the hosts that the messages
+      refer to.
     </p>
     <p>
       Please review our <a href="https://mailrat.rsubr.in/privacy-policy.html"><strong>Privacy Policy</strong></a> for full details

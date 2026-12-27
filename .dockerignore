@@ -1,0 +1,26 @@
+# Send only what the build needs.
+*
+!go.mod
+!go.sum
+!cmd/mailrat-web
+!internal
+!web
+
+web/node_modules
+web/dist
+internal/web/dist/*
+!internal/web/dist/.gitkeep
+
+# Secrets and local data, wherever they are.
+**/.env*
+**/.mailrat
+**/credentials*.json
+**/client_secret*.json
+**/token.json
+**/*.token
+**/web-token
+**/oauth-*.txt
+**/*.pem
+**/*.key
+**/*.db*
+**/*.sqlite*

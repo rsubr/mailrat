@@ -177,7 +177,6 @@ func newLoginApp(t *testing.T) *loginApp {
 	a := appWithStore(t)
 	dir := t.TempDir()
 	t.Setenv("MAILRAT_DATA_DIR", dir)
-	t.Setenv("MAILRAT_OAUTH_HEADLESS", "1")
 	creds := filepath.Join(dir, "credentials.json")
 	body := fmt.Sprintf(`{"installed":{"client_id":"i","client_secret":"s","auth_uri":"%s/auth","token_uri":"%s/token","redirect_uris":["http://localhost"]}}`, ts.URL, ts.URL)
 	if err := os.WriteFile(creds, []byte(body), 0o600); err != nil {
@@ -210,48 +209,28 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }
-
-func TestHeadlessRedirectFile(t *testing.T) {
+func TestPastedRedirect(t *testing.T) {
 	l := newLoginApp(t)
-	redirect := filepath.Join(l.dir, "oauth-redirect.txt")
-	if err := os.WriteFile(redirect, []byte("http://127.0.0.1:1/callback?code=old&state=old\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	authURL, err := l.BeginLogin()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exists(redirect) {
-		t.Fatal("stale redirect file from an earlier run was kept")
-	}
 	state := mustParse(t, authURL).Query().Get("state")
 
 	// A paste with someone else's state is rejected and the attempt survives.
-	if err := os.WriteFile(redirect, []byte("http://127.0.0.1:1/callback?code=evil&state=other\n"), 0o600); err != nil {
+	if err := l.SubmitLoginCode("http://127.0.0.1:1/callback?code=evil&state=other"); err == nil {
+		t.Fatal("foreign-state paste accepted")
+	}
+	// The token endpoint rejects a correct paste, which is reported without
+	// ending the attempt.
+	if err := l.SubmitLoginCode("http://127.0.0.1:1/callback?code=good&state=" + state); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(1500 * time.Millisecond)
-	if l.seen("account:add:retry") || l.seen("account:add:error") {
-		t.Fatalf("foreign-state paste was exchanged or aborted: %v", l.events)
-	}
-
-	// A correct paste (with stray whitespace) is consumed; the token endpoint
-	// rejects it, which is reported without ending the attempt.
-	if err := os.WriteFile(redirect, []byte("  http://127.0.0.1:1/callback?code=good&state="+state+" \n\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	waitFor(t, "redirect file consumed", func() bool { return !exists(redirect) })
 	waitFor(t, "retry event", func() bool { return l.seen("account:add:retry") })
 	if l.seen("account:add:error") {
 		t.Fatalf("failed exchange aborted the login: %v", l.events)
 	}
-	if !exists(filepath.Join(l.dir, "oauth-url.txt")) {
-		t.Fatal("oauth-url.txt removed while sign-in still running")
-	}
-
 	l.CancelLogin()
-	waitFor(t, "url file removed after the attempt ends", func() bool { return !exists(filepath.Join(l.dir, "oauth-url.txt")) })
 	waitFor(t, "cancel event", func() bool { return l.seen("account:add:error") })
 }
 

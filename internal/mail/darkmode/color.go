@@ -130,14 +130,10 @@ func fromLCH(x lch) color.NRGBA {
 	return color.NRGBA{gamma(r), gamma(g), gamma(b), 255}
 }
 
-// EnsureContrast returns fg unchanged if it already has at least min contrast
-// against bg; otherwise the closest colour (same OKLCH hue and chroma where
-// the gamut allows) that does. If min is unreachable it returns the better of
-// black and white. bg is treated as opaque.
-func EnsureContrast(fg, bg color.Color, min float64) color.Color {
-	return ensure(opaque(fg), opaque(bg), min)
-}
-
+// ensure returns fg unchanged if it already has at least min contrast against
+// bg; otherwise the closest colour (same OKLCH hue and chroma where the gamut
+// allows) that does. If min is unreachable it returns the better of black and
+// white.
 func ensure(fg, bg color.NRGBA, min float64) color.NRGBA {
 	if ContrastRatio(fg, bg) >= min {
 		return fg

@@ -101,7 +101,7 @@ function ErrorLog({ close }: { close: () => void }) {
 }
 export const showErrorLog = () => openDialog({ title: 'Error Log', width: 560, height: 360, render: (close) => <ErrorLog close={close} /> });
 
-// ── Keyboard shortcuts (verbatim from ui/shortcut.go:shortcutHelp) ──────────
+// ── Keyboard shortcuts ──────────
 export const shortcutHelp: [string, [string, string][]][] = [
   ['Navigation', [
     ['g then i', 'Go to Inbox'], ['g then s', 'Go to Starred'], ['g then t', 'Go to Sent Mail'],

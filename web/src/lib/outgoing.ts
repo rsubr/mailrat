@@ -1,4 +1,4 @@
-// Turns editor HTML into the Gmail-style structure of ui-spec 7.2, and splits
+// Turns editor HTML into the Gmail-style structure, and splits
 // stored bodies into the editable part and the quoted original.
 
 export const QUOTE_STYLE = 'margin:0 0 0 0.8ex;border-left:1px solid #ccc;padding-left:1ex';
