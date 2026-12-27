@@ -2,238 +2,235 @@
 
 > **Alpha software.** mailrat is under active development: expect bugs, breaking changes and possible data issues. Use at your own risk, and back up any important mail before connecting an account.
 
-A native Gmail desktop client built with Go and Fyne. Go owns all state, SQLite is the source of truth, and the UI is a thin rendering layer.
+A self-hosted Gmail client with a web UI. `mailrat-web` is one Go binary that syncs Gmail and Google Contacts into a local SQLite database and serves the app to your browser. Run it on a Linux machine you control and reach it over loopback or a VPN.
 
 ---
 
 ## Features
 
-- **Desktop app** - native Fyne UI laid out after Mimestream: accounts and mailboxes on the left, thread list in the middle, conversation on the right; follows the system light/dark appearance
-- **Multi-account** - several Gmail accounts in one window, with a unified inbox
-- **Offline-first** - mail and contacts are read from local SQLite; archive, trash, spam and read-state changes made offline are queued and replayed
-- **Gmail API sync** - no IMAP; initial sync by date range, incremental sync via `historyId`, bodies fetched on demand; server-side deletions are removed locally
-- **Sync window** - choose per account (all time, past year, 90 or 30 days) and per label how much mail stays synced
-- **Labels** - system and user labels, label unread counts, create labels, apply labels to threads
-- **Search** - search the local mailbox
-- **Contacts** - sync, search and manage Google contacts, with address suggestions in compose
-- **Rich text compose** - bold, italic, underline, strikethrough, lists and links; sent as `multipart/alternative` with a plain-text fallback; attachments; drafts synced to Gmail
-- **Reply / forward** - quoted original with Gmail-style attribution, correct `In-Reply-To` / `References` threading, send-as aliases and signatures
-- **Attachments** - metadata loads lazily; open on click or save from the context menu
-- **Reading** - threads mark read after a short delay; trash with undo, archive, spam, star, mark unread
+- **Multi-account** with a unified inbox; accounts and mailboxes on the left, thread list in the middle, conversation on the right
+- **Local cache** - mail and contacts are read from SQLite on the server; archive, trash, spam and read-state changes made while Google is unreachable are queued and replayed. The browser itself needs the server (no offline mode)
+- **Gmail API sync** - no IMAP; choose per account (all time, past year, 90 or 30 days) and per label how much mail stays synced
+- **Labels, search, contacts** - create and apply labels, search the local mailbox, manage Google contacts with address suggestions in compose
+- **Compose** - rich text, attachments, drafts synced to Gmail, reply/forward with correct threading, send-as aliases and signatures
+- **Privacy** - remote images are fetched by the server, never by your browser
 
 ---
 
-## Requirements
+## Install
 
-- Go 1.27.4 or newer, plus cgo (Xcode Command Line Tools on macOS; gcc, `libgl1-mesa-dev` and X11 dev packages on Linux)
-- A Google Cloud OAuth 2.0 client (`credentials.json`) with the Gmail (`gmail.readonly`, `gmail.modify`, `gmail.send`) and Contacts (People API) scopes. The app walks you through importing it on first run; it is copied to `~/.mailrat/credentials.json`.
-
----
-
-## Install and run
-
-Linux (x64 and arm64): releases carry the [web UI](#web-ui) as a static binary, `mailrat-web-linux-amd64.tar.gz` or `mailrat-web-linux-arm64.tar.gz`, each with a `.sha256`:
+### Download a release (Linux x64 or arm64)
 
 ```bash
-sha256sum -c mailrat-web-linux-amd64.tar.gz.sha256
-tar -xzf mailrat-web-linux-amd64.tar.gz
+arch=amd64   # or arm64
+base=https://github.com/rsubr/mailrat/releases/latest/download
+curl -fLO $base/mailrat-web-linux-$arch.tar.gz
+curl -fLO $base/mailrat-web-linux-$arch.tar.gz.sha256
+sha256sum -c mailrat-web-linux-$arch.tar.gz.sha256
+tar -xzf mailrat-web-linux-$arch.tar.gz
 ./mailrat-web
 ```
 
-Homebrew (macOS, Apple silicon). macOS builds are paused, so the cask stays at the last macOS release:
+The archive holds just the static `mailrat-web` binary.
 
-```bash
-brew tap rsubr/mailrat
-brew install --cask mailrat
-```
+### Build from source
 
-From source:
+Needs Go 1.27.4 or newer and Node with npm (CI uses Node 26). No cgo.
 
 ```bash
 git clone https://github.com/rsubr/mailrat.git
 cd mailrat
-go run ./cmd/mailrat      # or ./build.sh for a binary, ./build.sh app for a macOS .app
+./build.sh           # ./mailrat-web with the UI embedded
+./build.sh release   # dist/: static Linux amd64 + arm64 archives and checksums
 ```
 
-Flags and environment: `--data-dir <dir>` (or `MAILRAT_DATA_DIR`) selects the profile directory (default `~/.mailrat`); `MAILRAT_OAUTH_PORT` fixes the OAuth callback port; `MAILRAT_OAUTH_HEADLESS` skips opening a browser.
+A plain `go run ./cmd/mailrat-web` does not build the frontend.
+
+### Docker
+
+A hardened distroless image (non-root, no capabilities, read-only) for amd64 and arm64, made to run behind Traefik with Let's Encrypt. No image is published; build it from a clone:
+
+```bash
+cp .env.example .env    # set MAILRAT_DOMAIN
+docker compose up -d --build
+docker compose exec mailrat /mailrat-web token    # sign-in link
+```
+
+See [docs/docker.md](docs/docker.md).
+
+### macOS and Windows
+
+There is no build for them. Use a browser there to reach a `mailrat-web` running on Linux.
+
+---
+
+## Run
+
+On start, `mailrat-web` prints `mailrat is at http://<addr>/#token=<token>`. Open that link.
+
+| Flag | Meaning |
+|---|---|
+| `--addr` | `IP:port` or `localhost:port` to listen on. Default `$MAILRAT_ADDR`, else `127.0.0.1:9000`. All-interface addresses (`0.0.0.0`, `::`) and other host names are refused |
+| `--data-dir` | Data directory (default `$MAILRAT_DATA_DIR`, else `~/.mailrat`) |
+| `--allow-host` | Extra host name the browser may use, such as a MagicDNS name (repeatable) |
+| `--reset-token` | Create a new access token, signing out every browser |
+
+The server has full access to your mail and speaks plain HTTP. Bind it only to loopback or a VPN address such as Tailscale, never a public one.
+
+### Access token
+
+The token is created on first run in `~/.mailrat/web-token` (mode 0600). Open the printed link, or paste the token or link into the sign-in screen. A browser session lasts 30 days, renewed each time the app starts. To replace the token, stop the server and start it once with `--reset-token`.
+
+---
+
+## Google setup
+
+mailrat uses your own Google Cloud OAuth client.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and enable the **Gmail API** and **People API**.
+2. Configure the OAuth consent screen and add your Google address as a test user.
+3. **Publish the app to "In production".** While an External app is in "Testing", Google expires its refresh tokens after 7 days. Unverified is acceptable for personal use; expect a warning screen at sign-in.
+4. Create an OAuth client ID of type **Desktop app** and download the JSON.
+
+The app requests `gmail.readonly`, `gmail.modify`, `gmail.send`, `contacts`, `userinfo.email` and `userinfo.profile`.
+
+### Add an account
+
+1. Choose **Add Account…** (in Settings → Accounts). If asked, choose your `credentials.json`; it is copied to the data directory.
+2. Click **Open Browser** (or **Copy Link**) and approve in Google.
+3. Google redirects to `http://127.0.0.1:...`. If your browser is not on the server, that page fails to load: copy its **whole address** and paste it into the dialog, then **Continue**.
+
+The sign-in times out after 10 minutes. If you prefer SSH port forwarding to pasting, `MAILRAT_OAUTH_PORT` fixes the callback port.
+
+### Remove an account
+
+Settings → Accounts → **Remove** deletes the account and its local mail. It does **not** revoke mailrat's access to your Google account unless you tick **Also revoke Google access** (or revoke it at [myaccount.google.com/permissions](https://myaccount.google.com/permissions)). Revoking also signs out every other device or app using the same Google credentials for that account.
+
+---
+
+## Run as a systemd user service
+
+The release archive does not include the unit file, so fetch it from the repository (or copy `scripts/web/mailrat-web.service` from a clone). It listens on `127.0.0.1:9000`; set `MAILRAT_ADDR` to use a VPN address.
+
+```bash
+install -D -m 755 mailrat-web ~/.local/bin/mailrat-web
+mkdir -p ~/.config/systemd/user
+curl -fL -o ~/.config/systemd/user/mailrat-web.service \
+  https://raw.githubusercontent.com/rsubr/mailrat/main/scripts/web/mailrat-web.service
+systemctl --user daemon-reload
+systemctl --user edit mailrat-web
+#   [Service]
+#   Environment=MAILRAT_ADDR=<vpn-ip>:9000                      # optional
+loginctl enable-linger                        # keep running after logout
+systemctl --user enable --now mailrat-web
+cat ~/.mailrat/web-token                      # the unit does not log the token
+journalctl --user -u mailrat-web -f           # logs
+```
+
+After installing a new binary: `systemctl --user restart mailrat-web`.
+
+---
+
+## HTTPS and install as an app (PWA)
+
+Chrome and Edge install only from HTTPS (or `localhost`). With Tailscale, and Serve and HTTPS certificates enabled for your tailnet, this stays tailnet-only (never use `funnel`):
+
+```bash
+sudo tailscale serve --bg http://127.0.0.1:9000     # use your --addr; serves https://<host>.<tailnet>.ts.net
+systemctl --user edit mailrat-web                   # add the host name:
+#   [Service]
+#   ExecStart=
+#   ExecStart=%h/.local/bin/mailrat-web --addr 127.0.0.1:9000 --allow-host <host>.<tailnet>.ts.net
+systemctl --user restart mailrat-web
+```
+
+Open the HTTPS address, sign in with the token, then use *Install mailrat* in the address bar (Chrome, Edge) or *File → Add to Dock* (Safari). There is no offline mode or service worker.
+
+---
+
+## Images and privacy
+
+`mailrat-web` fetches remote images itself, sending the User-Agent of Gmail's image proxy, and serves them from its own address. *Settings → General → Image loading*:
+
+| Mode | Behaviour |
+|---|---|
+| Do not load images | Nothing is fetched until you ask (load button, or click a placeholder; secure rules) |
+| Secure loading (default) | HTTPS only; known tracking parameters and your addresses are removed |
+| Always load external images | May also use the original address, including tracking parameters and plain HTTP |
+
+**Spam and Trash images are never loaded.** Hidden images and images declared 2px or smaller are dropped.
+
+Limits:
+
+- Senders still see the **server's IP address**, and that the image was fetched. A unique image address can still identify you or the message.
+- Unless loading is off, images of new mail are fetched as it syncs.
+- Removing trackers is a best-effort list, not a guarantee.
+- Clicking a link in a message opens it from your browser as usual.
+- Mail, contacts and Google tokens are stored unencrypted in the data directory. Protect the server.
+
+HTML mail is shown in your light or dark theme.
 
 ---
 
 ## Using the app
 
-Launches the native Fyne app, laid out after Mimestream: account tiles and mailboxes on the left, thread list in the middle, conversation and toolbar on the right. Follows the system light/dark appearance.
+**Themes** follow the system until you use the sun/moon button in the sidebar. `v` switches only the mail between light and dark. The choice is kept per browser and address.
 
-Keyboard shortcuts follow Gmail on the web. Press `?` in the app for the list.
+**Keyboard shortcuts** follow Gmail; press `?` for the list. `⌘` is Cmd on macOS and Ctrl elsewhere.
 
 | Keys | Action |
 |---|---|
 | `g` then `i` `s` `t` `d` `a` `l` | Go to Inbox, Starred, Sent, Drafts, All Mail, or a label |
-| `j` / `k` | Open next (older) / previous (newer) conversation |
-| `n` / `p` | Next / previous message in the conversation |
-| `o` or `Enter` | Open conversation; expand or collapse the current message |
-| `Esc` | Back to the conversation list |
+| `j` / `k` | Next (older) / previous (newer) conversation |
+| `n` / `p` | Next / previous message |
+| `o` or `Enter` | Open conversation; expand or collapse message |
+| `Esc` | Back to the list |
+| `x` | Select conversation |
 | `c` or `d` | Compose |
-| `/` | Search (`Esc` leaves the field) |
+| `/` | Search |
 | `e` or `y` | Archive / remove from view |
 | `#` / `!` | Trash / report spam |
-| `s` | Star or unstar |
+| `s` / `l` | Star / label as |
 | `+` `=` / `-` | Mark important / not important |
 | `r` `a` `f` (or capitals) | Reply, reply all, forward |
 | `⇧I` / `⇧U` or `_` | Mark read / unread |
 | `u` / `⇧N` | Check for new mail |
-| `⌘Enter` | Send (in a message window) |
+| `v` | Mail light/dark |
+| `⌘Enter` / `⌘⇧A` | Send / attach files (compose window) |
 | `⌘N` `⌘R` `⇧⌘R` `⇧⌘F` `⌘⌫` `⌘,` `⌘G` | New, reply, reply all, forward, trash, settings, check mail |
 
-Not implemented: multi-select (`x`, `*` sequences), mute (`m`), move (`v`), label (`l`), undo (`z`).
+Where the browser keeps a chord for itself, use `Alt+N` (new message), `Alt+Shift+A` (attach) or `Alt+,` (settings).
 
-#### Building
-
-Fyne needs cgo, so build natively on the target OS (no Linux to macOS cross-compile without an Apple SDK):
-
-```bash
-./build.sh        # ./mailrat binary
-./build.sh app    # ./MailRat.app bundle (macOS; installs the Fyne packager if missing)
-```
-
-CI (`.github/workflows/build.yml`) tests and builds `mailrat-web` for Linux amd64 and arm64 on PRs to `main` and on `v*` tags. A tag on `main` publishes both archives and their checksums as a GitHub release. It does not build the desktop app; macOS builds and Homebrew updates are paused.
-
-#### Signing in
-
-Mail access goes through your own Google Cloud OAuth client. On first run choose **Add Account…**; if no client is installed the app walks you through creating one and lets you pick the downloaded `credentials.json` (it is copied to `~/.mailrat/`). Sign-in opens your browser; the local callback is state-checked, and if the browser can't reach the app (remote machine) you can paste the redirect address instead. Tokens refresh automatically and are stored in the local database.
-
-#### HTML mail
-
-Messages render as styled text (links, lists, quotes, headings, bold/italic) in your system light or dark appearance. Author text colours are kept only when readable on the current background, so mail that ignores dark mode never shows black on black. Remote images are blocked until you choose *Load remote images* for that message.
-
----
-
-## Web UI
-
-`cmd/mailrat-web` serves the same mail backend to a browser. Building it needs Go and Node, but no cgo.
-
-```bash
-./build.sh web                                   # ./mailrat-web, UI embedded
-./build.sh release                               # dist/: static Linux amd64 + arm64 archives
-./mailrat-web --addr 100.122.132.2:9000          # one specific IP; default 127.0.0.1:9000
-```
-
-Flags: `--addr`, `--data-dir`, `--allow-host <name>` (extra host name the browser may use, such as a MagicDNS name), `--reset-token` (new access token, signs out every browser).
-
-**Images.** The browser never contacts image hosts: `mailrat-web` fetches remote images itself, looking like Gmail's image proxy, and serves them from its own address. *Settings → General → Image loading* offers *Do not load images*, *Secure loading* (default: https only, tracking parameters removed) and *Always load external images*. New mail is fetched as it syncs. An image that is not loaded shows a placeholder of its size; click it to load that image through the server (secure rules unless *Always*). Spam and Trash show blocked placeholders and are never fetched. Senders still see the server's IP address.
-
-The server holds full access to your mail and itself speaks plain HTTP, so bind it only to loopback or a VPN address such as Tailscale. Open `http://<addr>/#token=<token>`; the token is created on first run in `~/.mailrat/web-token`.
-
-To add an account: import `credentials.json` if asked, choose **Add Account…**, approve in the Google tab, then paste the address of the page that fails to load (`http://127.0.0.1:...`) back into the dialog.
-
-### Install as an app (PWA)
-
-Chrome and Edge install only from HTTPS (or `localhost`). On a Tailscale host, with Serve and HTTPS certificates enabled for the tailnet, this stays tailnet-only (never use `funnel`) and persists across reboots:
-
-```bash
-sudo tailscale serve --bg http://100.122.132.2:9000    # https://<host>.<tailnet>.ts.net
-systemctl --user edit mailrat-web                       # allow that host name:
-#   [Service]
-#   ExecStart=
-#   ExecStart=%h/.local/bin/mailrat-web --addr 100.122.132.2:9000 --allow-host <host>.<tailnet>.ts.net
-systemctl --user restart mailrat-web
-```
-
-Open the HTTPS address, sign in with the token, then use *Install mailrat* in the address bar (Chrome, Edge) or *File → Add to Dock* (Safari). The session lasts 30 days from the last app start. Accounts and settings live on the server; the light/dark choice is kept per browser address. There is no offline mode and no service worker.
-
-### Run as a systemd user service
-
-The unit in `scripts/web/mailrat-web.service` binds `100.122.132.2:9000`; edit `ExecStart` for another host.
-
-```bash
-install -D -m 755 mailrat-web ~/.local/bin/mailrat-web
-install -D -m 644 scripts/web/mailrat-web.service ~/.config/systemd/user/mailrat-web.service
-loginctl enable-linger                           # keep running after logout
-systemctl --user daemon-reload
-systemctl --user enable --now mailrat-web
-
-systemctl --user stop mailrat-web                # stop
-systemctl --user restart mailrat-web             # after installing a new binary
-journalctl --user -u mailrat-web -f              # logs
-```
+Not implemented: `*` selection sequences, mute (`m`), move (`v` is the theme toggle), undo (`z`; use the Undo button).
 
 ---
 
 ## Data directory
 
-All data lives in `~/.mailrat/`:
+`~/.mailrat/` by default:
 
-| File | Contents |
+| Path | Contents |
 |---|---|
-| `credentials.json` | Google OAuth client credentials (you supply this) |
-| `mailrat.db` | SQLite database — all mail, contacts, and tokens |
-| `web-token` | Web UI access token (`mailrat-web` only) |
-| `imagecache/` | Cached remote images, at most 256 MB (`mailrat-web` only) |
+| `credentials.json` | Your Google OAuth client |
+| `mailrat.db` (+ `-wal`, `-shm`) | SQLite: mail, contacts, drafts, settings and Google tokens |
+| `web-token` | Access token |
+| `imagecache/` | Cached remote images, at most 256 MB |
+| `uploads/` | Attachments being composed |
 
-The database uses WAL mode and stores:
-
-| Table | Contents |
-|---|---|
-| `accounts` | Account IDs, emails, OAuth tokens, sync `historyId` |
-| `messages` | Headers, snippet, body (when cached), cache state |
-| `threads` | Thread IDs and last-message date |
-| `labels` | Gmail label definitions |
-| `message_labels` | Many-to-many message ↔ label mapping |
-| `drafts` | Draft content |
-| `contacts` | Synced Google contacts with resource name and etag |
-
-Inspect the database directly:
-
-```bash
-sqlite3 ~/.mailrat/mailrat.db ".tables"
-sqlite3 ~/.mailrat/mailrat.db "SELECT email FROM accounts"
-sqlite3 ~/.mailrat/mailrat.db \
-  "SELECT subject, from_addr, datetime(internal_date/1000,'unixepoch')
-   FROM messages ORDER BY internal_date DESC LIMIT 10"
-```
-
----
-
-## Architecture
-
-```
-Gmail API ↔ Sync Engine ↔ SQLite ↔ Go Services ↔ UI (Fyne)
-```
-
-### Design principles
-
-- **Go backend owns all state** — no business logic in the UI layer
-- **SQLite is the single source of truth** — queries run locally; offline reads are instant
-- **Gmail API as sync layer only** — initial sync via date range, incremental sync via `historyId`
-- **Lazy body fetch** — metadata is synced first; full bodies are fetched on demand
-
-### Package layout
-
-```
-cmd/mailrat/              single binary entry point
-  main.go                 desktop launch
-  FyneApp.toml, icon.png  app bundle metadata for `fyne package`
-
-internal/
-  accounts/               OAuth2 flow and token management
-  contacts/               Google People API integration
-  desktop/                backend facade (App) and UI-facing item types
-  ui/                     Fyne desktop UI (sidebar, thread list, reader, compose, settings)
-  gmail/                  Gmail API client wrapper with retry / backoff
-  mail/                   Business logic — inbox, send, labels, drafts
-  storage/                SQLite schema and CRUD
-  sync/                   Initial and incremental sync engine
-```
+Light/dark and sidebar choices are stored in the browser.
 
 ---
 
 ## Development
 
 ```bash
-go test ./...                          # run tests
-./build.sh                             # build binary (needs cgo + OpenGL/X11 headers on Linux)
-go vet ./internal/...                  # vet
-MAILRAT_SHOT=out.png go test ./internal/ui   # render the UI headlessly to a PNG
+CGO_ENABLED=0 go test ./...
+(cd web && npm ci && npm run typecheck && npm test)
 ```
+
+CI (`.github/workflows/build.yml`) runs these and builds both Linux archives on PRs to `main` and on `v*` tags; a tag on `main` publishes them as a GitHub release.
+
+[docs/architecture.md](docs/architecture.md) describes the layout, API and security design.
 
 ---
 

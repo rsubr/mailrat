@@ -64,10 +64,6 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
 
-## UX testing
-
-To run and click through the app under Xvfb on Linux, see `docs/ux-tests/README.md` (`scripts/ux/`). All UI tests target one display only (MacBook Air 13" M4, 1470x918 usable); see "Display target" in that file and `docs/ux-tests/headless.md`; do not test other resolutions.
-
 ## Release procedure
 
 When the user asks for a new release, run these steps in order. Stop and report on any failure.
@@ -81,4 +77,4 @@ When the user asks for a new release, run these steps in order. Stop and report 
    - Large feature release: bump Y and reset Z to 0.
    - If an X bump seems implied, ask the user first.
 6. Wait for the tag-triggered workflow (`.github/workflows/build.yml`: build, release) to finish: `gh run list` / `gh run watch`. If any job fails, report and stop. Delete nothing.
-7. IMPORTANT: do NOT delete old releases or their assets, and never delete git tags. Releases now ship only Linux `mailrat-web`; the Homebrew cask in `rsubr/homebrew-mailrat` still downloads the assets of the last macOS release, so deleting it breaks `brew install`.
+7. Keep old releases and their assets unless the user asks to delete them. If they do, only after CI succeeds, use `gh release delete <old-tag> --yes` without `--cleanup-tag`. Never delete git tags.
